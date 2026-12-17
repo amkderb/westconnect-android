@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -1683,15 +1682,12 @@ color = pal.dim,
 fontSize = 12.sp
 )
 Spacer(Modifier.height(12.dp))
-OutlinedTextField(
+PasswordField(
+pal = pal,
 value = claimCode,
 onValueChange = { claimCode = it.take(64); claimError = null },
-singleLine = true,
-placeholder = { Text("Admin code", color = pal.dim) },
-visualTransformation = PasswordVisualTransformation(),
-modifier = Modifier.fillMaxWidth(),
-shape = RoundedCornerShape(12.dp),
-colors = outlinedColors(pal)
+placeholder = "Admin code",
+modifier = Modifier.fillMaxWidth()
 )
 val ce = claimError
 if (ce != null) {
