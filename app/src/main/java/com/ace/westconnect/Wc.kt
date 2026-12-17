@@ -95,7 +95,7 @@ fun canEditRoles(member: Member, roles: List<Role>): Boolean =
     isSuper(member) || hasPerm(member, roles, "edit_roles")
 
 object Wc {
-    const val VERSION = "1.3"
+    const val VERSION = "1.4"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
     private const val BUCKET = "files"
@@ -151,6 +151,45 @@ object Wc {
         val body = JSONObject().put("p_name", name).put(arg, sha(secret)).toString()
         val raw = call("POST", "/rest/v1/rpc/$fn", body).trim()
         return raw.trim('"')
+    }
+
+    fun signUp(name: String, klass: String, password: String, passcode: String): String {
+        ensureSession()
+        val passHash = sha(password)
+        val keyHash = sha(passcode)
+        val mine = try {
+            JSONArray(call("GET", "/rest/v1/members?select=id&uid=eq." + e(uid ?: "") + "&limit=1"))
+        } catch (ex: Exception) {
+            JSONArray()
+        }
+        if (mine.length() > 0) {
+            val id = mine.getJSONObject(0).optString("id", "")
+            val patch = JSONObject()
+                .put("name", name)
+                .put("class", klass)
+                .put("pass_hash", passHash)
+                .put("key_hash", keyHash)
+            call("PATCH", "/rest/v1/members?id=eq." + e(id), patch.toString(), "return=minimal")
+            val fresh = call("POST", "/rest/v1/rpc/my_new_code", "{}").trim().trim('"')
+            if (fresh.isNotEmpty() && fresh != "no_member" && fresh != "not_signed_in") return fresh
+            throw RuntimeException("Could not make a recovery code")
+        }
+        val body = JSONObject()
+            .put("p_name", name)
+            .put("p_class", klass)
+            .put("p_pass", passHash)
+            .put("p_key", keyHash)
+            .toString()
+        return call("POST", "/rest/v1/rpc/create_member", body).trim().trim('"')
+    }
+
+    fun requestJoin(name: String, klass: String) {
+        val row = JSONObject()
+            .put("name", name)
+            .put("class", klass)
+            .put("kind", "join")
+            .put("note", "new signup")
+        call("POST", "/rest/v1/requests", row.toString())
     }
 
     fun claimAdmin(code: String): String {
