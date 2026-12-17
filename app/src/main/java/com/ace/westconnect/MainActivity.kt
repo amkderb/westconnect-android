@@ -295,7 +295,6 @@ onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).app
 }
 }
 }
-}
 fun initials(name: String): String {
 val parts = name.trim().split(" ").filter { it.isNotEmpty() }
 if (parts.isEmpty()) return "?"
@@ -350,6 +349,13 @@ var note by remember { mutableStateOf<String?>(null) }
 var name by remember { mutableStateOf("") }
 var secret by remember { mutableStateOf("") }
 var useCode by remember { mutableStateOf(false) }
+var signupMode by remember { mutableStateOf(false) }
+var suName by remember { mutableStateOf("") }
+var suClass by remember { mutableStateOf(CLASSES.first()) }
+var suPass by remember { mutableStateOf("") }
+var suKey by remember { mutableStateOf("") }
+var recoveryName by remember { mutableStateOf("") }
+var recoveryCode by remember { mutableStateOf<String?>(null) }
 var showComposer by remember { mutableStateOf(false) }
 var showSettings by remember { mutableStateOf(false) }
 var showAdmin by remember { mutableStateOf(false) }
@@ -390,6 +396,98 @@ note = "Something failed: " + e.message
 }
 val m = member
 if (m == null) {
+if (recoveryCode != null) {
+RecoveryCard(
+pal = pal,
+code = recoveryCode ?: "",
+busy = busy,
+note = note,
+onContinue = {
+val who = recoveryName
+val klass = suClass
+if (!busy) {
+scope.launch {
+busy = true
+note = null
+try {
+try {
+withContext(Dispatchers.IO) { Wc.requestJoin(who, klass) }
+} catch (e: Exception) {
+}
+val row = withContext(Dispatchers.IO) { Wc.me(Wc.uid ?: "") }
+if (row == null) {
+note = "Signed up but the profile did not load"
+} else if (row.banned) {
+note = "This account is banned"
+} else {
+roles = withContext(Dispatchers.IO) { Wc.loadRoles() }
+recoveryCode = null
+recoveryName = ""
+signupMode = false
+suPass = ""
+suKey = ""
+suName = ""
+name = ""
+member = row
+load(row, board)
+}
+} catch (e: Exception) {
+note = "Could not reach the board: " + e.message
+}
+busy = false
+}
+}
+}
+)
+return
+}
+if (signupMode) {
+SignUp(
+pal = pal,
+name = suName, onName = { suName = it },
+klass = suClass, onClass = { suClass = it },
+password = suPass, onPassword = { suPass = it },
+passcode = suKey, onPasscode = { suKey = it },
+busy = busy, note = note,
+onGo = {
+val cleanName = suName.trim()
+if (cleanName.isEmpty()) {
+note = "Enter your name"
+} else if (!passwordMissing(suPass).isEmpty()) {
+note = "Password does not meet the rules yet"
+} else if (!Regex("^\\d{4,6}$").matches(suKey)) {
+note = "Passcode, 4 to 6 digits"
+} else {
+scope.launch {
+busy = true
+note = null
+try {
+val res = withContext(Dispatchers.IO) { Wc.signUp(cleanName, suClass, suPass, suKey) }
+when (res) {
+"name_taken" -> note = "That name is taken, add a letter"
+"not_signed_in" -> note = "Connection lost, try again"
+"" -> note = "Could not create the account"
+else -> {
+recoveryName = cleanName
+recoveryCode = res
+}
+}
+} catch (e: Exception) {
+note = "Could not reach the board: " + e.message
+}
+busy = false
+}
+}
+},
+onBack = {
+signupMode = false
+note = null
+suPass = ""
+suKey = ""
+}
+)
+return
+}
 SignIn(
 pal = pal,
 name = name, onName = { name = it },
@@ -436,6 +534,14 @@ note = "Could not reach the board: " + e.message
 busy = false
 }
 }
+},
+onSignUp = {
+signupMode = true
+note = null
+suName = name
+suClass = CLASSES.first()
+suPass = ""
+suKey = ""
 }
 )
 return
@@ -664,6 +770,13 @@ secret = ""
 note = null
 roles = emptyList()
 member = null
+signupMode = false
+suName = ""
+suClass = CLASSES.first()
+suPass = ""
+suKey = ""
+recoveryName = ""
+recoveryCode = null
 }
 )
 }
