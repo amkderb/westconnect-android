@@ -56,7 +56,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 val Bg = Color(0xFF080A10)
-val Card = Color(0xFF10152280)
 val CardSolid = Color(0xFF101522)
 val Line = Color(0x17FFFFFF)
 val Txt = Color(0xFFEEF1F7)
@@ -137,7 +136,6 @@ fun App() {
     var secret by remember { mutableStateOf("") }
     var useCode by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
     var openComments by remember { mutableStateOf<Post?>(null) }
     var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var commentDraft by remember { mutableStateOf("") }
@@ -297,7 +295,8 @@ fun App() {
                             }
                         }
                     },
-                    onDelete = { act { Wc.deletePost(p.id) } }
+                    onDelete = { act { Wc.deletePost(p.id) } },
+                    onVote = { choice -> act { Wc.vote(p.id, choice, p.myVote == choice) } }
                 )
             }
             if (posts.isEmpty()) {
@@ -338,23 +337,13 @@ fun App() {
 
     if (showComposer) {
         Composer(
-            klass = m.klass, draft = draft,
-            onDraft = { draft = it.take(500) },
+            klass = m.klass,
             onClose = { showComposer = false },
-            onSend = {
-                val text = draft.trim()
+            onSend = { text, tag, dueDate, dueTime, poll ->
                 if (text.isNotEmpty()) {
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { Wc.post(m, if (board == "due") "general" else board, text) }
-                            draft = ""
-                            showComposer = false
-                            load(m, board)
-                        } catch (e: Exception) {
-                            showComposer = false
-                            note = "Could not post: " + e.message
-                        }
-                    }
+                    val target = if (board == "due") "general" else board
+                    showComposer = false
+                    act { Wc.post(m, target, text, tag, dueDate, dueTime, poll) }
                 }
             }
         )
