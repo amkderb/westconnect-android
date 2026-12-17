@@ -510,8 +510,7 @@ shape = RoundedCornerShape(12.dp),
 colors = outlinedColors(pal)
 )
 Spacer(Modifier.height(12.dp))
-Text(
-if (useCode) "Passcode" else "Password", color = pal.dim, fontSize = 11.5.sp)
+Text(if (useCode) "Passcode" else "Password", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(4.dp))
 OutlinedTextField(
 value = secret, onValueChange = onSecret, singleLine = true,
@@ -1274,7 +1273,6 @@ color = pal.accentText,
 fontSize = 13.5.sp,
 fontWeight = FontWeight.SemiBold
 )
-}
 }
 }
 }
