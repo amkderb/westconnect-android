@@ -202,16 +202,21 @@ Chip(pal = pal, text = "Delete", on = false, onClick = onDelete, danger = true, 
 }
 }
 Spacer(Modifier.height(8.dp))
+val isAnnouncement = p.board == "announcements"
 Chip(
 pal = pal,
-text = if (p.myDone) "I did it \u2713" else "I did it",
+text = if (isAnnouncement) {
+if (p.myDone) "I'm in \u2713" else "I'm in"
+} else {
+if (p.myDone) "I did it \u2713" else "I did it"
+},
 on = p.myDone,
 onClick = onDone,
 scale = ts
 )
 if (p.doneNames.isNotEmpty()) {
 Spacer(Modifier.height(6.dp))
-Text("did it: " + p.doneNames.joinToString(", "), color = pal.dim, fontSize = (11f * ts).sp)
+Text((if (isAnnouncement) "in: " else "did it: ") + p.doneNames.joinToString(", "), color = pal.dim, fontSize = (11f * ts).sp)
 }
 }
 }

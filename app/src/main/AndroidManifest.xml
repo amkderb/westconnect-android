@@ -26,6 +26,10 @@
             android:name=".DueReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".NewPostReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>
