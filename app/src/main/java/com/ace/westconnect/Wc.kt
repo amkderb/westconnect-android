@@ -95,7 +95,7 @@ fun canEditRoles(member: Member, roles: List<Role>): Boolean =
     isSuper(member) || hasPerm(member, roles, "edit_roles")
 
 object Wc {
-    const val VERSION = "1.5"
+    const val VERSION = "1.6"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
     private const val BUCKET = "files"
@@ -213,7 +213,6 @@ object Wc {
 
     fun posts(klass: String, board: String?): List<Post> {
         val enc = URLEncoder.encode("eq.$klass", "UTF-8")
-        val meId = uid ?: ""
         var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,due_time,tag," +
             "file_url,file_name,reactions(uid,emoji),post_done(name,uid),poll_options,post_votes(uid,choice)" +
             "&class=$enc&order=created_at.desc&limit=60"
@@ -222,7 +221,23 @@ object Wc {
         } else if (board != null) {
             path += "&board=" + URLEncoder.encode("eq.$board", "UTF-8")
         }
-        val arr = JSONArray(call("GET", path))
+        return parsePosts(call("GET", path))
+    }
+
+    fun postsByIds(klass: String, ids: List<String>): List<Post> {
+        val clean = ids.filter { it.isNotEmpty() }.distinct().take(100)
+        if (clean.isEmpty()) return emptyList()
+        val enc = URLEncoder.encode("eq.$klass", "UTF-8")
+        val filter = "in." + e("(" + clean.joinToString(",") + ")")
+        val path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,due_time,tag," +
+            "file_url,file_name,reactions(uid,emoji),post_done(name,uid),poll_options,post_votes(uid,choice)" +
+            "&class=$enc&id=$filter&order=created_at.desc&limit=60"
+        return parsePosts(call("GET", path))
+    }
+
+    private fun parsePosts(raw: String): List<Post> {
+        val meId = uid ?: ""
+        val arr = JSONArray(raw)
         val list = ArrayList<Post>()
         for (i in 0 until arr.length()) {
             val p = arr.getJSONObject(i)
