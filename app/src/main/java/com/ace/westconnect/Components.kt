@@ -34,12 +34,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -67,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -337,7 +341,6 @@ DropdownMenuItem(
 text = { Text(t) },
 onClick = { tag = t; tagMenu = false }
 )
-}
 }
 }
 }
@@ -631,20 +634,15 @@ colors = outlinedColors(pal)
 Spacer(Modifier.height(12.dp))
 Text(if (useCode) "Passcode" else "Password", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(4.dp))
-OutlinedTextField(
+PasswordField(
+pal = pal,
 value = secret,
 onValueChange = { v ->
 onSecret(if (useCode) v.filter { it.isDigit() }.take(6) else v.take(64))
 },
-singleLine = true,
-placeholder = { Text(if (useCode) "4 to 6 digits" else "your password", color = pal.dim) },
-visualTransformation = PasswordVisualTransformation(),
-keyboardOptions = KeyboardOptions(
-keyboardType = if (useCode) KeyboardType.Number else KeyboardType.Password
-),
-modifier = Modifier.fillMaxWidth(),
-shape = RoundedCornerShape(12.dp),
-colors = outlinedColors(pal)
+placeholder = if (useCode) "4 to 6 digits" else "your password",
+keyboardType = if (useCode) KeyboardType.Number else KeyboardType.Password,
+modifier = Modifier.fillMaxWidth()
 )
 if (note != null) {
 Spacer(Modifier.height(10.dp))
@@ -678,6 +676,37 @@ color = pal.dim, fontSize = 12.5.sp
 }
 }
 }
+}
+@Composable
+fun PasswordField(
+pal: WcPalette,
+value: String,
+onValueChange: (String) -> Unit,
+placeholder: String,
+keyboardType: KeyboardType = KeyboardType.Text,
+modifier: Modifier = Modifier
+) {
+var visible by remember { mutableStateOf(false) }
+OutlinedTextField(
+value = value,
+onValueChange = onValueChange,
+singleLine = true,
+placeholder = { Text(placeholder, color = pal.dim) },
+visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+trailingIcon = {
+IconButton(onClick = { visible = !visible }) {
+Icon(
+imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+contentDescription = if (visible) "Hide" else "Show",
+tint = pal.dim
+)
+}
+},
+keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+modifier = modifier,
+shape = RoundedCornerShape(12.dp),
+colors = outlinedColors(pal)
+)
 }
 @Composable
 fun outlinedColors(pal: WcPalette) = OutlinedTextFieldDefaults.colors(
@@ -1576,6 +1605,7 @@ roleBusy = null
 }
 }
 )
+}
 }
 }
 }
