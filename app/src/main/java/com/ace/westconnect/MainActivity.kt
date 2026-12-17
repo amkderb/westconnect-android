@@ -15,10 +15,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -369,14 +375,60 @@ var composerBusy by remember { mutableStateOf(false) }
 var composerError by remember { mutableStateOf<String?>(null) }
 var query by remember { mutableStateOf("") }
 var tourStep by remember { mutableStateOf(-1) }
+var savedIds by remember { mutableStateOf(prefs.getStringSet("saved_posts", emptySet<String>())?.toSet() ?: emptySet<String>()) }
+var savedOnly by remember { mutableStateOf(false) }
+var savedFetched by remember { mutableStateOf<List<Post>>(emptyList()) }
+var newIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+var boardDots by remember { mutableStateOf<Set<String>>(emptySet()) }
+var dueReminders by remember { mutableStateOf(prefs.getBoolean("due_reminders", true)) }
+val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+prefs.edit().putBoolean("notif_asked", true).apply()
+}
+fun askNotifOnce() {
+try {
+if (Build.VERSION.SDK_INT >= 33) {
+val granted = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+if (!granted && !prefs.getBoolean("notif_asked", false)) {
+prefs.edit().putBoolean("notif_asked", true).apply()
+notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+}
+}
+} catch (e: Exception) {
+}
+}
 fun maybeShowTour() {
 if (!prefs.getBoolean("tour_seen", false)) tourStep = 0
 }
 fun load(m: Member, b: String) {
 scope.launch {
 try {
-posts = withContext(Dispatchers.IO) { Wc.posts(m.klass, b) }
+val loaded = withContext(Dispatchers.IO) { Wc.posts(m.klass, b) }
+posts = loaded
 note = null
+val markerKey = "seen_board_" + b
+val old = prefs.getString(markerKey, null)
+val newest = loaded.map { it.created }.filter { it.isNotEmpty() }.maxOrNull()
+val fresh = HashSet<String>()
+if (old != null) {
+for (p in loaded) {
+if (p.created.isNotEmpty() && p.created > old) fresh.add(p.id)
+}
+}
+newIds = fresh
+if (newest != null && (old == null || newest > old)) {
+prefs.edit().putString(markerKey, newest).apply()
+}
+val dots = HashSet<String>()
+for (p in loaded) {
+if (p.board != b && p.board != "due" && p.created.isNotEmpty()) {
+val seen = prefs.getString("seen_board_" + p.board, null)
+if (seen != null && p.created > seen) dots.add(p.board)
+}
+}
+boardDots = dots
+if (DueReminders.isEnabled(appCtx)) {
+withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, loaded) }
+}
 } catch (e: Exception) {
 note = "Could not load: " + e.message
 }
@@ -390,6 +442,22 @@ LaunchedEffect(resumeTick) {
 if (resumeTick > 0 && refreshOnResume) {
 val who = member
 if (who != null) load(who, board)
+}
+}
+LaunchedEffect(savedOnly, savedIds) {
+if (savedOnly) {
+val who = member
+if (who != null && savedIds.isNotEmpty()) {
+try {
+savedFetched = withContext(Dispatchers.IO) { Wc.postsByIds(who.klass, savedIds.toList()) }
+} catch (e: Exception) {
+savedFetched = emptyList()
+}
+} else {
+savedFetched = emptyList()
+}
+} else {
+savedFetched = emptyList()
 }
 }
 fun act(block: () -> Unit) {
@@ -613,7 +681,8 @@ modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
 horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
 BOARDS.forEach { (id, label) ->
-val on = id == board
+val on = !savedOnly && id == board
+val hasDot = id in boardDots
 Box(
 modifier = Modifier
 .background(
@@ -625,12 +694,42 @@ RoundedCornerShape(999.dp)
 if (on) pal.accent.copy(alpha = 0.55f) else pal.line,
 RoundedCornerShape(999.dp)
 )
-.clickable { board = id; query = ""; load(m, id) }
+.clickable {
+savedOnly = false
+board = id
+query = ""
+if (id == "due" && dueReminders) askNotifOnce()
+load(m, id)
+}
 .padding(horizontal = 14.dp, vertical = 8.dp)
 ) {
+Row(verticalAlignment = Alignment.CenterVertically) {
 Text(label, color = if (on) pal.accentText else pal.dim,
 fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+if (hasDot) {
+Spacer(Modifier.width(5.dp))
+Box(modifier = Modifier.size(6.dp).background(pal.accent, CircleShape))
 }
+}
+}
+}
+Box(
+modifier = Modifier
+.background(
+if (savedOnly) pal.accent.copy(alpha = 0.20f) else pal.chipBg,
+RoundedCornerShape(999.dp)
+)
+.border(
+1.dp,
+if (savedOnly) pal.accent.copy(alpha = 0.55f) else pal.line,
+RoundedCornerShape(999.dp)
+)
+.clickable { savedOnly = !savedOnly; query = "" }
+.padding(horizontal = 14.dp, vertical = 8.dp)
+) {
+Text(if (savedIds.isEmpty()) "Saved" else "Saved " + savedIds.size,
+color = if (savedOnly) pal.accentText else pal.dim,
+fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 }
 }
 Spacer(Modifier.height(10.dp))
@@ -670,7 +769,14 @@ modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
 }
 val needle = query.trim().lowercase()
-val shown = posts
+val basePosts = if (savedOnly) {
+val localSaved = posts.filter { it.id in savedIds }
+val extraSaved = savedFetched.filter { p -> p.id in savedIds && localSaved.none { it.id == p.id } }
+(localSaved + extraSaved).filter { p ->
+if (board == "due") p.due != null else p.board == board
+}
+} else posts
+val shown = basePosts
 .filter { p ->
 needle.isEmpty() || p.body.lowercase().contains(needle) ||
 p.author.lowercase().contains(needle) ||
@@ -683,11 +789,22 @@ modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
 ) {
 items(shown) { p ->
-PostCard(
+PostCard2(
 pal = pal, scale = scale,
 p = p, me = m,
+isNew = p.id in newIds,
+saved = p.id in savedIds,
+onSave = {
+val next = savedIds.toMutableSet()
+if (p.id in next) next.remove(p.id) else next.add(p.id)
+savedIds = next
+prefs.edit().putStringSet("saved_posts", next).apply()
+},
 onReact = { emoji -> act { Wc.setReaction(p.id, emoji, p.myReaction == emoji) } },
-onDone = { act { Wc.setDone(p.id, m.name, p.myDone) } },
+onDone = {
+if (!p.myDone) DueReminders.cancel(appCtx, p.id)
+act { Wc.setDone(p.id, m.name, p.myDone) }
+},
 onComments = {
 openComments = p
 comments = emptyList()
@@ -699,7 +816,15 @@ note = "Could not load comments: " + e.message
 }
 }
 },
-onDelete = { act { Wc.deletePost(p.id) } },
+onDelete = {
+DueReminders.cancel(appCtx, p.id)
+val next = savedIds.toMutableSet()
+if (next.remove(p.id)) {
+savedIds = next
+prefs.edit().putStringSet("saved_posts", next).apply()
+}
+act { Wc.deletePost(p.id) }
+},
 onVote = { choice -> act { Wc.vote(p.id, choice, p.myVote == choice) } },
 canPin = canPinPosts,
 onPin = { act { Wc.setPinned(p.id, !p.pinned) } }
@@ -712,8 +837,11 @@ modifier = Modifier.fillMaxWidth().padding(28.dp),
 horizontalAlignment = Alignment.CenterHorizontally
 ) {
 Text(
-if (posts.isEmpty()) "Nothing on this board yet."
-else "No posts match \"" + query.trim() + "\"",
+when {
+savedOnly -> if (savedIds.isEmpty()) "No posts saved yet. Tap Save on a post to keep it." else "No saved posts on this board."
+posts.isEmpty() -> "Nothing on this board yet."
+else -> "No posts match \"" + query.trim() + "\""
+},
 color = pal.dim, fontSize = 13.sp
 )
 }
@@ -810,6 +938,28 @@ val prev = member
 member = updated
 if (prev != null && updated.klass != prev.klass) load(updated, board)
 },
+dueReminders = dueReminders,
+onDueReminders = { on ->
+dueReminders = on
+prefs.edit().putBoolean("due_reminders", on).apply()
+DueReminders.setEnabled(appCtx, on)
+if (on) {
+askNotifOnce()
+scope.launch {
+try {
+withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, posts) }
+} catch (e: Exception) {
+}
+}
+} else {
+scope.launch {
+try {
+withContext(Dispatchers.IO) { DueReminders.cancelAll(appCtx) }
+} catch (e: Exception) {
+}
+}
+}
+},
 onShowTour = {
 showSettings = false
 prefs.edit().putBoolean("tour_seen", false).apply()
@@ -826,6 +976,10 @@ composerError = null
 posts = emptyList()
 board = "announcements"
 query = ""
+savedOnly = false
+savedFetched = emptyList()
+newIds = emptySet()
+boardDots = emptySet()
 tourStep = -1
 secret = ""
 note = null
@@ -1234,6 +1388,8 @@ typeface: String, underlineLinks: Boolean, flatBackground: Boolean, lessMotion: 
 onCustomAccent: (Int?) -> Unit, onCustomBg: (Int?) -> Unit, onTypeface: (String) -> Unit,
 onUnderlineLinks: (Boolean) -> Unit, onFlatBackground: (Boolean) -> Unit, onLessMotion: (Boolean) -> Unit,
 onMemberUpdate: (Member) -> Unit,
+dueReminders: Boolean,
+onDueReminders: (Boolean) -> Unit,
 onShowTour: () -> Unit,
 onClose: () -> Unit, onSignOut: () -> Unit
 ) {
@@ -1720,6 +1876,13 @@ title = "Refresh when I come back to the app",
 checked = refreshOnResume,
 onChange = onRefreshOnResume,
 subtitle = "Reload the current board when you return to WestConnect"
+)
+ToggleRow(
+pal = pal,
+title = "Remind me about due work",
+checked = dueReminders,
+onChange = onDueReminders,
+subtitle = "Notify me 1 hour before and at the due time"
 )
 Spacer(Modifier.height(16.dp))
 Text("Signed-in account", color = pal.dim, fontSize = 11.5.sp)
