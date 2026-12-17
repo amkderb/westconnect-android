@@ -289,12 +289,13 @@ onTypeface = { typeface = it; prefs.edit().putString("typeface", it).apply() },
 onUnderlineLinks = { underlineLinks = it; prefs.edit().putBoolean("underline_links", it).apply() },
 onFlatBackground = { flatBackground = it; prefs.edit().putBoolean("flat_background", it).apply() },
 onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).apply() }
-)
-}
-}
-}
-}
-}
+) // App
+} // page box
+} // text style provider
+} // material theme
+} // set content
+} // on create
+} // activity
 fun initials(name: String): String {
 val parts = name.trim().split(" ").filter { it.isNotEmpty() }
 if (parts.isEmpty()) return "?"
@@ -1018,11 +1019,12 @@ else -> pal.txt
 fontSize = 12.5.sp,
 fontWeight = if (isSel || isToday) FontWeight.Bold else FontWeight.Normal
 )
-}
-}
-}
-}
-}
+} // day text
+} // day circle
+} // day box
+} // day cell
+} // day loop
+} // week loop
 Spacer(Modifier.height(8.dp))
 Box(
 modifier = Modifier
