@@ -2,6 +2,13 @@ package com.ace.westconnect
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,41 +39,94 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 val TAGS = listOf("homework", "quiz", "test", "trip", "match")
 
 fun padded(n: Int): String = if (n < 10) "0" + n else "" + n
 
+class PickedFile(val name: String, val mime: String, val bytes: ByteArray)
+
+private fun readPicked(ctx: Context, uri: Uri): PickedFile? {
+    return try {
+        val cr = ctx.contentResolver
+        var name = "file"
+        var size = -1L
+        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (ni >= 0 && !c.isNull(ni)) name = c.getString(ni) ?: "file"
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+            }
+        }
+        if (size > 5L * 1024 * 1024) return null
+        val mime = cr.getType(uri) ?: "application/octet-stream"
+        val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > 5 * 1024 * 1024) return null
+        PickedFile(name, mime, bytes)
+    } catch (e: Exception) {
+        null
+    }
+}
+
 @Composable
 fun Composer(
     pal: WcPalette,
     klass: String,
     onClose: () -> Unit,
-    onSend: (String, String?, String?, String?, List<String>) -> Unit
+    onSend: (String, String?, String?, String?, List<String>, PickedFile?) -> Unit,
+    busy: Boolean = false,
+    error: String? = null
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var tag by remember { mutableStateOf<String?>(null) }
     var dueDate by remember { mutableStateOf<String?>(null) }
     var dueTime by remember { mutableStateOf<String?>(null) }
     var pollOn by remember { mutableStateOf(false) }
     val pollFields = remember { mutableStateListOf("", "", "", "") }
+    var picked by remember { mutableStateOf<PickedFile?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var attachNote by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                picking = true
+                attachNote = null
+                val got = withContext(Dispatchers.IO) { readPicked(ctx, uri) }
+                picking = false
+                if (got == null) attachNote = "Could not attach that file (5 MB max)"
+                else picked = got
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
         Column(
@@ -152,21 +212,72 @@ fun Composer(
                 }
             }
 
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Chip(
+                    pal = pal,
+                    text = "\uD83D\uDCCE Attach",
+                    on = picked != null,
+                    onClick = {
+                        if (!busy && !picking) {
+                            attachNote = null
+                            try {
+                                picker.launch(arrayOf("image/*", "application/pdf"))
+                            } catch (e: Exception) {
+                                attachNote = "No file picker on this phone"
+                            }
+                        }
+                    }
+                )
+                val pk = picked
+                if (picking) {
+                    Text("Reading the file\u2026", color = pal.dim, fontSize = 12.sp)
+                } else if (pk != null) {
+                    Text(
+                        pk.name,
+                        color = pal.dim,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Chip(pal = pal, text = "\u00d7", on = false, onClick = { picked = null; attachNote = null })
+                }
+            }
+            if (attachNote != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(attachNote ?: "", color = pal.danger, fontSize = 12.sp)
+            }
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(error, color = pal.danger, fontSize = 12.5.sp)
+            }
+
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = {
                     val opts = pollFields.map { it.trim() }.filter { it.isNotEmpty() }
-                    onSend(draft.trim(), tag, dueDate, dueTime, if (pollOn) opts else emptyList())
+                    onSend(draft.trim(), tag, dueDate, dueTime, if (pollOn) opts else emptyList(), picked)
                 },
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = pal.accent, contentColor = pal.onAccent
                 )
-            ) { Text("Post", fontWeight = FontWeight.Bold) }
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(color = pal.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                } else {
+                    Text("Post", fontWeight = FontWeight.Bold)
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Box(
-                modifier = Modifier.fillMaxWidth().clickable { onClose() }.padding(8.dp),
+                modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { onClose() }.padding(8.dp),
                 contentAlignment = Alignment.Center
             ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
         }
@@ -292,6 +403,48 @@ fun outlinedColors(pal: WcPalette) = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
+fun AttachmentView(pal: WcPalette, ts: Float, p: Post) {
+    val url = p.fileUrl ?: return
+    val label = p.fileName ?: "file"
+    if (!Wc.looksLikeImage(url, p.fileName)) {
+        Text("Attachment: " + label, color = pal.accentText, fontSize = (12.5f * ts).sp, maxLines = 2)
+        return
+    }
+    var bmp by remember(url) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        val got = withContext(Dispatchers.IO) { Wc.fetchImage(url) }
+        bmp = got
+        failed = got == null
+    }
+    val b = bmp
+    if (b != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp, max = 360.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(pal.chipBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                bitmap = b.asImageBitmap(),
+                contentDescription = label,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    } else {
+        Text(
+            if (failed) "Attachment: " + label else "Loading attachment\u2026",
+            color = if (failed) pal.accentText else pal.dim,
+            fontSize = (12.5f * ts).sp,
+            maxLines = 2
+        )
+    }
+}
+
+@Composable
 fun PostCard(
     pal: WcPalette, scale: Float,
     p: Post, me: Member,
@@ -331,6 +484,11 @@ fun PostCard(
         if (bits.isNotEmpty()) {
             Spacer(Modifier.height(9.dp))
             Text(bits.joinToString(" \u00b7 "), color = pal.dim, fontSize = (11.5f * ts).sp)
+        }
+
+        if (p.fileUrl != null) {
+            Spacer(Modifier.height(9.dp))
+            AttachmentView(pal = pal, ts = ts, p = p)
         }
 
         if (p.poll.isNotEmpty()) {

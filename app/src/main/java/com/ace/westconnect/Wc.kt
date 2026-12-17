@@ -1,5 +1,7 @@
 package com.ace.westconnect
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -17,12 +19,15 @@ data class Post(
     val uid: String, val pinned: Boolean, val created: String, val due: String?, val dueTime: String?, val tag: String?,
     val doneNames: List<String>, val myDone: Boolean,
     val counts: Map<String, Int>, val myReaction: String?,
-    val poll: List<String>, val votes: Map<Int, Int>, val myVote: Int?
+    val poll: List<String>, val votes: Map<Int, Int>, val myVote: Int?,
+    val fileUrl: String? = null, val fileName: String? = null
 )
 
 object Wc {
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
+    private const val BUCKET = "files"
+    private const val MAX_FILE = 5 * 1024 * 1024
     val EMOJIS = listOf("\uD83D\uDC4D", "\uD83D\uDE02", "\u2764\uFE0F", "\uD83D\uDE2E")
 
     var token: String? = null
@@ -92,7 +97,7 @@ object Wc {
         val enc = URLEncoder.encode("eq.$klass", "UTF-8")
         val meId = uid ?: ""
         var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,due_time,tag," +
-            "reactions(uid,emoji),post_done(name,uid),poll_options,post_votes(uid,choice)" +
+            "file_url,file_name,reactions(uid,emoji),post_done(name,uid),poll_options,post_votes(uid,choice)" +
             "&class=$enc&order=created_at.desc&limit=60"
         if (board == "due") {
             path += "&due_date=not.is.null"
@@ -158,7 +163,9 @@ object Wc {
                     tag = if (p.isNull("tag")) null else p.optString("tag"),
                     doneNames = done, myDone = mine,
                     counts = counts, myReaction = mineEmoji,
-                    poll = poll, votes = votes, myVote = myVote
+                    poll = poll, votes = votes, myVote = myVote,
+                    fileUrl = if (p.isNull("file_url")) null else p.optString("file_url").ifEmpty { null },
+                    fileName = if (p.isNull("file_name")) null else p.optString("file_name").ifEmpty { null }
                 )
             )
         }
@@ -167,7 +174,8 @@ object Wc {
 
     fun post(
         member: Member, board: String, body: String,
-        tag: String?, dueDate: String?, dueTime: String?, poll: List<String>
+        tag: String?, dueDate: String?, dueTime: String?, poll: List<String>,
+        fileUrl: String? = null, fileName: String? = null
     ) {
         val row = JSONObject()
             .put("board", board)
@@ -180,7 +188,91 @@ object Wc {
             if (dueTime != null) row.put("due_time", dueTime)
         }
         if (poll.isNotEmpty()) row.put("poll_options", JSONArray(poll))
+        if (fileUrl != null) {
+            row.put("file_url", fileUrl)
+            row.put("file_name", fileName ?: "file")
+        }
         call("POST", "/rest/v1/posts", row.toString())
+    }
+
+    private fun encPath(path: String): String =
+        path.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+
+    fun publicUrl(raw: String): String {
+        val s = raw.trim()
+        if (s.startsWith("http://") || s.startsWith("https://")) return s
+        return BASE + "/storage/v1/object/public/" + BUCKET + "/" + encPath(s.trimStart('/'))
+    }
+
+    // Uploads to the same bucket and path shape the website uses and returns the public URL.
+    fun uploadAttachment(bytes: ByteArray, fileName: String, mime: String, klass: String = "class"): String {
+        if (bytes.size > MAX_FILE) throw RuntimeException("That file is over 5 MB")
+        ensureSession()
+        val tok = token ?: throw RuntimeException("No session")
+        val baseName = fileName.substringAfterLast('/').substringAfterLast('\\').ifEmpty { "file" }
+        val safe = Regex("[^A-Za-z0-9_.\\-]+").replace(baseName, "_")
+        val dir = klass.trim().ifEmpty { "class" }
+        val path = dir + "/" + System.currentTimeMillis() + "-" + safe
+        val encoded = encPath(path)
+        val conn = URL(BASE + "/storage/v1/object/" + BUCKET + "/" + encoded).openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.doOutput = true
+        conn.setRequestProperty("apikey", KEY)
+        conn.setRequestProperty("Authorization", "Bearer " + tok)
+        conn.setRequestProperty("Content-Type", mime.ifEmpty { "application/octet-stream" })
+        conn.setRequestProperty("x-upsert", "false")
+        conn.setFixedLengthStreamingMode(bytes.size)
+        conn.outputStream.use { it.write(bytes) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+        if (code !in 200..299) throw RuntimeException("Upload failed: $code $text")
+        return BASE + "/storage/v1/object/public/" + BUCKET + "/" + encoded
+    }
+
+    fun looksLikeImage(url: String?, name: String?): Boolean {
+        val exts = listOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic")
+        val n = (name ?: "").lowercase()
+        val u = (url ?: "").substringBefore("?").lowercase()
+        return exts.any { n.endsWith(it) || u.endsWith(it) }
+    }
+
+    private val imageCache = HashMap<String, Bitmap>()
+
+    fun fetchImage(url: String): Bitmap? {
+        return try {
+            val full = publicUrl(url)
+            val hit = synchronized(imageCache) { imageCache[full] }
+            if (hit != null) return hit
+            val conn = URL(full).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 15000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("Accept", "image/*")
+            val code = conn.responseCode
+            if (code !in 200..299) return null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return null
+            val bounds = BitmapFactory.Options()
+            bounds.inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                while (bounds.outWidth / sample > 1000 || bounds.outHeight / sample > 1000) sample *= 2
+            }
+            val opts = BitmapFactory.Options()
+            opts.inSampleSize = sample
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+            synchronized(imageCache) {
+                if (imageCache.size >= 12) imageCache.clear()
+                imageCache[full] = bmp
+            }
+            bmp
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun vote(postId: String, choice: Int, wasThis: Boolean) {

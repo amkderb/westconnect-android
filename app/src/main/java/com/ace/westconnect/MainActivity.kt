@@ -228,6 +228,8 @@ fun App(
     var openComments by remember { mutableStateOf<Post?>(null) }
     var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var commentDraft by remember { mutableStateOf("") }
+    var composerBusy by remember { mutableStateOf(false) }
+    var composerError by remember { mutableStateOf<String?>(null) }
 
     fun load(m: Member, b: String) {
         scope.launch {
@@ -320,7 +322,7 @@ fun App(
                     modifier = Modifier
                         .background(pal.strongBg, RoundedCornerShape(14.dp))
                         .border(1.dp, pal.line, RoundedCornerShape(14.dp))
-                        .clickable { showComposer = true }
+                        .clickable { composerError = null; showComposer = true }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
                     Text("Post", color = pal.txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -442,12 +444,42 @@ fun App(
         Composer(
             pal = pal,
             klass = m.klass,
-            onClose = { showComposer = false },
-            onSend = { text, tag, dueDate, dueTime, poll ->
-                if (text.isNotEmpty()) {
-                    val target = if (board == "due") "general" else board
+            busy = composerBusy,
+            error = composerError,
+            onClose = {
+                if (!composerBusy) {
                     showComposer = false
-                    act { Wc.post(m, target, text, tag, dueDate, dueTime, poll) }
+                    composerError = null
+                }
+            },
+            onSend = { text, tag, dueDate, dueTime, poll, attachment ->
+                if (text.isNotEmpty() && !composerBusy) {
+                    val target = if (board == "due") "general" else board
+                    composerBusy = true
+                    composerError = null
+                    scope.launch {
+                        try {
+                            val uploaded: String?
+                            val uploadedName: String?
+                            if (attachment != null) {
+                                uploaded = withContext(Dispatchers.IO) {
+                                    Wc.uploadAttachment(attachment.bytes, attachment.name, attachment.mime, m.klass)
+                                }
+                                uploadedName = attachment.name
+                            } else {
+                                uploaded = null
+                                uploadedName = null
+                            }
+                            withContext(Dispatchers.IO) {
+                                Wc.post(m, target, text, tag, dueDate, dueTime, poll, uploaded, uploadedName)
+                            }
+                            showComposer = false
+                            refresh()
+                        } catch (e: Exception) {
+                            composerError = "Could not post: " + e.message
+                        }
+                        composerBusy = false
+                    }
                 }
             }
         )
@@ -463,6 +495,8 @@ fun App(
                 showSettings = false
                 openComments = null
                 showComposer = false
+                composerBusy = false
+                composerError = null
                 posts = emptyList()
                 board = "announcements"
                 secret = ""
