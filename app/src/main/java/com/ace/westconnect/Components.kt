@@ -1025,3 +1025,1131 @@ fun SettingsSheet(
         }
     }
 }
+
+val CLASSES = listOf("Year 7", "Year 8", "9A", "9B", "10A", "10B")
+
+fun permSummary(perms: Map<String, Boolean>): String {
+    val on = PERMS.filter { perms[it.key] == true }.map { it.label.lowercase() }
+    return if (on.isEmpty()) "nothing extra" else on.joinToString(", ")
+}
+
+@Composable
+fun ActionWideButton(
+    pal: WcPalette,
+    text: String,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val bg = if (danger) pal.danger.copy(alpha = 0.14f) else pal.strongBg
+    val border = if (danger) pal.danger.copy(alpha = 0.45f) else pal.line
+    val fg = if (danger) pal.dangerText else pal.txt
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bg, RoundedCornerShape(14.dp))
+            .border(1.dp, border, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = if (enabled) fg else pal.dim, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun AdminPersonRow(pal: WcPalette, person: Member, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(pal.cardSolid, RoundedCornerShape(14.dp))
+            .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            person.name,
+            color = pal.txt,
+            fontSize = 13.5.sp,
+            fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            person.klass + " \u00b7 " + roleName(person.role) + (if (person.banned) " \u00b7 banned" else ""),
+            color = if (person.banned) pal.dangerText else pal.dim,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun AdminScreen(
+    pal: WcPalette,
+    scale: Float,
+    me: Member,
+    roles: List<Role>,
+    onRoles: (List<Role>) -> Unit,
+    onSelfUpdate: (Member) -> Unit,
+    onBoardRefresh: () -> Unit,
+    onClose: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf("People") }
+    var members by remember { mutableStateOf<List<Member>>(emptyList()) }
+    var reports by remember { mutableStateOf<List<AdminReport>>(emptyList()) }
+    var loadingMembers by remember { mutableStateOf(false) }
+    var loadingReports by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var selectedMember by remember { mutableStateOf<Member?>(null) }
+    var confirmReport by remember { mutableStateOf<AdminReport?>(null) }
+    var reportBusy by remember { mutableStateOf(false) }
+    var reportError by remember { mutableStateOf<String?>(null) }
+    var showAddRole by remember { mutableStateOf(false) }
+    var roleBusy by remember { mutableStateOf<String?>(null) }
+    var roleError by remember { mutableStateOf<String?>(null) }
+    var addingRole by remember { mutableStateOf(false) }
+
+    val superUser = isSuper(me)
+    val editRoles = canEditRoles(me, roles)
+
+    fun loadMembersNow() {
+        loadingMembers = true
+        note = null
+        scope.launch {
+            try {
+                members = withContext(Dispatchers.IO) { Wc.adminMembers() }
+            } catch (e: Exception) {
+                note = "Could not load people: " + e.message
+            }
+            loadingMembers = false
+        }
+    }
+
+    fun loadReportsNow() {
+        loadingReports = true
+        note = null
+        scope.launch {
+            try {
+                reports = withContext(Dispatchers.IO) { Wc.adminReports() }
+            } catch (e: Exception) {
+                note = "Could not load reports: " + e.message
+            }
+            loadingReports = false
+        }
+    }
+
+    fun loadRolesNow() {
+        scope.launch {
+            val fresh = withContext(Dispatchers.IO) { Wc.loadRoles() }
+            onRoles(fresh)
+        }
+    }
+
+    fun dismissReport(rep: AdminReport) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { Wc.updateReport(rep.id, "dismissed") }
+                loadReportsNow()
+            } catch (e: Exception) {
+                note = "Could not dismiss: " + e.message
+            }
+        }
+    }
+
+    fun deleteReportedPost(rep: AdminReport) {
+        reportBusy = true
+        reportError = null
+        scope.launch {
+            try {
+                val postId = rep.postId
+                withContext(Dispatchers.IO) {
+                    if (postId != null) Wc.deletePost(postId)
+                    Wc.updateReport(rep.id, "removed")
+                    Wc.logMod(me.name, "deleted a reported post", rep.postBody ?: "", rep.klass ?: me.klass)
+                }
+                confirmReport = null
+                onBoardRefresh()
+                loadReportsNow()
+            } catch (e: Exception) {
+                reportError = "Could not delete the post: " + e.message
+            }
+            reportBusy = false
+        }
+    }
+
+    fun togglePerm(role: Role, key: String, value: Boolean) {
+        if (!editRoles || roleBusy != null) return
+        val next = HashMap<String, Boolean>()
+        role.perms.forEach { (k, v) -> if (v) next[k] = true }
+        if (value) next[key] = true else next.remove(key)
+        roleBusy = role.name
+        note = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { Wc.saveRole(role.name, next, role.klass) }
+                val fresh = withContext(Dispatchers.IO) { Wc.loadRoles() }
+                onRoles(fresh)
+            } catch (e: Exception) {
+                note = "Could not save the role: " + e.message
+            }
+            roleBusy = null
+        }
+    }
+
+    LaunchedEffect(tab) {
+        if (tab == "People" && members.isEmpty()) loadMembersNow()
+        if (tab == "Reports" && reports.isEmpty()) loadReportsNow()
+        if (tab == "Roles" && roles.isEmpty()) loadRolesNow()
+    }
+
+    BackHandler { onClose() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xDD000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClose() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(pal.pageBg)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+                .padding(top = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Admin", color = pal.txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Everything that runs " + me.klass + ", and the whole board.",
+                        color = pal.dim, fontSize = 11.5.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .background(pal.strongBg, RoundedCornerShape(14.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                        .clickable { onClose() }
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                ) {
+                    Text("Close", color = pal.txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("People", "Reports", "Roles").forEach { name ->
+                    Chip(pal = pal, text = name, on = tab == name, onClick = { note = null; tab = name })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val msg = note
+            if (msg != null) {
+                Text(
+                    msg,
+                    color = pal.danger,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(pal.line))
+
+            when (tab) {
+                "People" -> {
+                    val visible = if (superUser) members else members.filter { it.klass == me.klass }
+                    val own = visible.filter { it.klass == me.klass }
+                    val others = visible.filter { it.klass != me.klass }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
+                    ) {
+                        if (loadingMembers && members.isEmpty()) {
+                            item {
+                                Text("Loading people\u2026", color = pal.dim, fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                        if (others.isNotEmpty()) {
+                            item {
+                                Text("Your class", color = pal.dim, fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                        items(own) { person ->
+                            AdminPersonRow(pal, person) { selectedMember = person }
+                        }
+                        if (others.isNotEmpty()) {
+                            item {
+                                Text("Other classes", color = pal.dim, fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(8.dp))
+                            }
+                            items(others) { person ->
+                                AdminPersonRow(pal, person) { selectedMember = person }
+                            }
+                        }
+                        if (!loadingMembers && visible.isEmpty()) {
+                            item {
+                                Text("No people here yet.", color = pal.dim, fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                    }
+                }
+                "Reports" -> {
+                    val visibleReports = if (superUser) reports else reports.filter { it.klass == me.klass }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
+                    ) {
+                        if (loadingReports && reports.isEmpty()) {
+                            item {
+                                Text("Loading reports\u2026", color = pal.dim, fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                        if (!loadingReports && visibleReports.isEmpty()) {
+                            item {
+                                Text("Nothing reported. Good.", color = pal.dim, fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                        items(visibleReports) { rep ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .background(pal.cardSolid, RoundedCornerShape(14.dp))
+                                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                val body = rep.postBody
+                                val author = rep.postAuthor
+                                Text(
+                                    if (rep.postId != null && body != null)
+                                        (if (author != null && author.isNotEmpty()) author + ": " else "") + body
+                                    else "(post gone)",
+                                    color = pal.txt,
+                                    fontSize = 13.sp,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    "reported by " + rep.reporter + " \u00b7 " +
+                                        rep.reason.ifBlank { "no reason" },
+                                    color = pal.dim,
+                                    fontSize = 11.5.sp
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (rep.postId != null && body != null) {
+                                        Chip(
+                                            pal = pal,
+                                            text = "Delete the post",
+                                            on = false,
+                                            danger = true,
+                                            onClick = { reportError = null; confirmReport = rep }
+                                        )
+                                    }
+                                    Chip(
+                                        pal = pal,
+                                        text = "Dismiss",
+                                        on = false,
+                                        onClick = { dismissReport(rep) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
+                    ) {
+                        items(roles) { r ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .background(pal.cardSolid, RoundedCornerShape(14.dp))
+                                    .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        roleName(r.name),
+                                        color = pal.txt,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (r.klass != null) {
+                                        Text(r.klass ?: "", color = pal.dim, fontSize = 11.sp)
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                if (editRoles) {
+                                    PERMS.forEach { p ->
+                                        ToggleRow(
+                                            pal = pal,
+                                            title = p.label,
+                                            checked = r.perms[p.key] == true,
+                                            onChange = { on -> togglePerm(r, p.key, on) },
+                                            subtitle = p.desc
+                                        )
+                                    }
+                                    if (roleBusy == r.name) {
+                                        Text("Saving\u2026", color = pal.dim, fontSize = 11.5.sp)
+                                    }
+                                } else {
+                                    Text(permSummary(r.perms), color = pal.dim, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        if (editRoles) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 10.dp)
+                                        .background(pal.accent.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                                        .border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                        .clickable { roleError = null; showAddRole = true }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "Add a role",
+                                        color = pal.accentText,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val sel = selectedMember
+    if (sel != null) {
+        MemberActionSheet(
+            pal = pal,
+            scale = scale,
+            me = me,
+            target = sel,
+            roles = roles,
+            onClose = { selectedMember = null },
+            onRefresh = { loadMembersNow() },
+            onSelfUpdate = { updated -> onSelfUpdate(updated) }
+        )
+    }
+
+    val cr = confirmReport
+    if (cr != null) {
+        ConfirmActionSheet(
+            pal = pal,
+            scale = scale,
+            title = "Delete this post?",
+            message = (if (cr.postAuthor != null) cr.postAuthor + ": " else "") + (cr.postBody ?: ""),
+            confirmLabel = "Delete the post",
+            busy = reportBusy,
+            error = reportError,
+            onCancel = {
+                if (!reportBusy) {
+                    confirmReport = null
+                    reportError = null
+                }
+            },
+            onConfirm = { deleteReportedPost(cr) }
+        )
+    }
+
+    if (showAddRole) {
+        AddRoleSheet(
+            pal = pal,
+            scale = scale,
+            existingNames = roles.map { it.name },
+            busy = addingRole,
+            error = roleError,
+            onClose = {
+                if (!addingRole) {
+                    showAddRole = false
+                    roleError = null
+                }
+            },
+            onCreate = { roleNameValue, perms ->
+                addingRole = true
+                roleError = null
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { Wc.addRole(roleNameValue, perms, null) }
+                        val fresh = withContext(Dispatchers.IO) { Wc.loadRoles() }
+                        onRoles(fresh)
+                        showAddRole = false
+                    } catch (e: Exception) {
+                        roleError = "Could not save: " + e.message
+                    }
+                    addingRole = false
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun MemberActionSheet(
+    pal: WcPalette,
+    scale: Float,
+    me: Member,
+    target: Member,
+    roles: List<Role>,
+    onClose: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelfUpdate: (Member) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var stage by remember { mutableStateOf("menu") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf("") }
+    var pendingRole by remember { mutableStateOf<Role?>(null) }
+
+    val superUser = isSuper(me)
+
+    fun backToMenu() {
+        if (busy) return
+        error = null
+        stage = "menu"
+    }
+
+    fun doRole(r: Role) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Wc.setMemberRole(target.uid, r.name)
+                    Wc.logMod(me.name, "gave the role " + roleName(r.name), target.name, target.klass)
+                }
+                if (target.uid == me.uid) onSelfUpdate(me.copy(role = r.name))
+                onRefresh()
+                onClose()
+            } catch (e: Exception) {
+                error = "Could not change that role: " + e.message
+            }
+            busy = false
+        }
+    }
+
+    fun doClass(c: String) {
+        if (c == target.klass) {
+            onClose()
+            return
+        }
+        val roleClass = roles.firstOrNull { it.name == target.role }?.klass
+        val losesRole = roleClass != null && roleClass != c
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Wc.setMemberClass(target.uid, c, losesRole)
+                    Wc.logMod(
+                        me.name,
+                        "moved to " + c + (if (losesRole) " (role reset)" else ""),
+                        target.name,
+                        c
+                    )
+                }
+                if (target.uid == me.uid) {
+                    onSelfUpdate(me.copy(klass = c, role = if (losesRole) "member" else me.role))
+                }
+                onRefresh()
+                onClose()
+            } catch (e: Exception) {
+                error = "Could not change the class: " + e.message
+            }
+            busy = false
+        }
+    }
+
+    fun doBan(ban: Boolean) {
+        busy = true
+        error = null
+        val rsn = if (ban) reason.trim().ifEmpty { "no reason given" } else null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Wc.setBanned(target.uid, ban, rsn)
+                    Wc.logMod(me.name, if (ban) "banned" else "unbanned", target.name, target.klass)
+                }
+                onRefresh()
+                onClose()
+            } catch (e: Exception) {
+                error = if (ban) "Could not ban: " + e.message else "Could not unban: " + e.message
+            }
+            busy = false
+        }
+    }
+
+    fun doDelete() {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Wc.deleteMember(target.uid)
+                    Wc.logMod(me.name, "deleted the account", target.name, target.klass)
+                }
+                onRefresh()
+                onClose()
+            } catch (e: Exception) {
+                error = "Could not delete them: " + e.message
+            }
+            busy = false
+        }
+    }
+
+    fun pickRole(r: Role) {
+        if (r.name == "admin" && !superUser) {
+            error = "Only an admin can do that"
+            return
+        }
+        if (r.klass != null && r.klass != target.klass) {
+            error = "Wrong class: " + roleName(r.name) + " is only for " + r.klass
+            return
+        }
+        if (target.uid == me.uid) {
+            if (r.name == target.role) {
+                onClose()
+                return
+            }
+            pendingRole = r
+            error = null
+            stage = "selfrole"
+            return
+        }
+        doRole(r)
+    }
+
+    BackHandler {
+        if (!busy) {
+            if (stage != "menu") {
+                stage = "menu"
+                error = null
+            } else {
+                onClose()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { if (!busy) onClose() }
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp)
+        ) {
+            when (stage) {
+                "menu" -> {
+                    Text(target.name, color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        target.klass + " \u00b7 " + roleName(target.role) +
+                            (if (target.banned) " \u00b7 banned" else ""),
+                        color = pal.dim,
+                        fontSize = 12.5.sp
+                    )
+                    val err = error
+                    if (err != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(err, color = pal.danger, fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    ActionWideButton(pal, "Change role", enabled = !busy) {
+                        if (!busy) {
+                            error = null
+                            stage = "role"
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (superUser) {
+                        ActionWideButton(pal, "Change class", enabled = !busy) {
+                            if (!busy) {
+                                error = null
+                                stage = "class"
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    ActionWideButton(
+                        pal = pal,
+                        text = if (target.banned) "Unban" else "Ban from posting",
+                        danger = true,
+                        enabled = !busy
+                    ) {
+                        if (!busy) {
+                            if (target.banned) doBan(false)
+                            else {
+                                error = null
+                                stage = "ban"
+                            }
+                        }
+                    }
+                    if (superUser && target.uid != me.uid) {
+                        Spacer(Modifier.height(8.dp))
+                        ActionWideButton(pal, "Delete the account", danger = true, enabled = !busy) {
+                            if (!busy) {
+                                error = null
+                                stage = "delete"
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = !busy) { onClose() }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("Close", color = pal.dim, fontSize = 13.sp) }
+                }
+                "role" -> {
+                    Text("Role for " + target.name, color = pal.txt, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    val err = error
+                    if (err != null) {
+                        Text(err, color = pal.danger, fontSize = 12.5.sp)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    roles.forEach { r ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .background(pal.chipBg, RoundedCornerShape(12.dp))
+                                .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+                                .clickable(enabled = !busy) { pickRole(r) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Chip(
+                                pal = pal,
+                                text = roleName(r.name),
+                                on = r.name == target.role,
+                                onClick = { if (!busy) pickRole(r) }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                permSummary(r.perms) +
+                                    (if (r.klass != null) "  \u00b7  " + r.klass + " only" else ""),
+                                color = pal.dim,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (busy) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Saving\u2026", color = pal.dim, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = !busy) { backToMenu() }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("Back", color = pal.dim, fontSize = 13.sp) }
+                }
+                "class" -> {
+                    Text("Class for " + target.name, color = pal.txt, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Moves them to that class board. Their posts stay where they were posted.",
+                        color = pal.dim,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val err = error
+                    if (err != null) {
+                        Text(err, color = pal.danger, fontSize = 12.5.sp)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    (CLASSES + target.klass).distinct().forEach { c ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .background(pal.chipBg, RoundedCornerShape(12.dp))
+                                .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+                                .clickable(enabled = !busy) { doClass(c) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Chip(
+                                pal = pal,
+                                text = c,
+                                on = c == target.klass,
+                                onClick = { if (!busy) doClass(c) }
+                            )
+                            if (c == target.klass) {
+                                Spacer(Modifier.width(8.dp))
+                                Text("currently here", color = pal.dim, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                    if (busy) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Saving\u2026", color = pal.dim, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = !busy) { backToMenu() }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("Back", color = pal.dim, fontSize = 13.sp) }
+                }
+                "ban" -> {
+                    Text("Ban " + target.name, color = pal.txt, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text("They cannot read or post until unbanned.", color = pal.dim, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it.take(140) },
+                        placeholder = { Text("Reason (optional)", color = pal.dim) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = outlinedColors(pal)
+                    )
+                    val err = error
+                    if (err != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(err, color = pal.danger, fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { if (!busy) doBan(true) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.danger,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(if (busy) "Banning\u2026" else "Ban from posting",
+                            fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = !busy) { backToMenu() }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+                }
+                "delete" -> {
+                    Text("Delete " + target.name + " for good?", color = pal.txt, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "They lose their account and their posts stay.",
+                        color = pal.dim,
+                        fontSize = 12.5.sp
+                    )
+                    val err = error
+                    if (err != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(err, color = pal.danger, fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { if (!busy) doDelete() },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.danger,
+                            contentColor = Color.White
+                        )
+                    ) { Text(if (busy) "Deleting\u2026" else "Delete the account", fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = !busy) { backToMenu() }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+                }
+                else -> {
+                    val pr = pendingRole
+                    Text(
+                        "Change your own role" + (if (pr != null) " to " + roleName(pr.name) else "") + "?",
+                        color = pal.txt,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("You could lose the Admin screen.", color = pal.dim, fontSize = 12.5.sp)
+                    val err = error
+                    if (err != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(err, color = pal.danger, fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { if (!busy && pr != null) doRole(pr) },
+                        enabled = !busy && pr != null,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = pal.accent,
+                            contentColor = pal.onAccent
+                        )
+                    ) { Text(if (busy) "Saving\u2026" else "Change role", fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable(enabled = !busy) {
+                                pendingRole = null
+                                error = null
+                                stage = "role"
+                            }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConfirmActionSheet(
+    pal: WcPalette,
+    scale: Float,
+    title: String,
+    message: String,
+    confirmLabel: String,
+    busy: Boolean = false,
+    error: String? = null,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    BackHandler { if (!busy) onCancel() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { if (!busy) onCancel() }
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+                .padding(18.dp)
+        ) {
+            Text(title, color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                message,
+                color = pal.dim,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(error, color = pal.danger, fontSize = 12.5.sp)
+            }
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { if (!busy) onConfirm() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = pal.danger,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(if (busy) "Working\u2026" else confirmLabel, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(enabled = !busy) { onCancel() }
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+        }
+    }
+}
+
+@Composable
+fun AddRoleSheet(
+    pal: WcPalette,
+    scale: Float,
+    existingNames: List<String>,
+    busy: Boolean,
+    error: String?,
+    onClose: () -> Unit,
+    onCreate: (String, Map<String, Boolean>) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var perms by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    BackHandler { if (!busy) onClose() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { if (!busy) onClose() }
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp)
+        ) {
+            Text("New role", color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Tick what this role can do that a normal member cannot.",
+                color = pal.dim,
+                fontSize = 12.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("Name", color = pal.dim, fontSize = 11.5.sp)
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(18); localError = null },
+                placeholder = { Text("e.g. class rep", color = pal.dim) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = outlinedColors(pal)
+            )
+            Spacer(Modifier.height(10.dp))
+            PERMS.forEach { p ->
+                ToggleRow(
+                    pal = pal,
+                    title = p.label,
+                    checked = perms[p.key] == true,
+                    onChange = { on ->
+                        val next = HashMap(perms)
+                        if (on) next[p.key] = true else next.remove(p.key)
+                        perms = next
+                    },
+                    subtitle = p.desc
+                )
+            }
+            val err = localError ?: error
+            if (err != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(err, color = pal.danger, fontSize = 12.5.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    val clean = name.trim().lowercase()
+                    val bad = when {
+                        clean.isEmpty() -> "Give it a name"
+                        clean.any { it.isWhitespace() } -> "One word, no spaces"
+                        existingNames.contains(clean) -> "That role already exists"
+                        else -> null
+                    }
+                    if (bad != null) {
+                        localError = bad
+                    } else {
+                        localError = null
+                        onCreate(clean, perms)
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = pal.accent,
+                    contentColor = pal.onAccent
+                )
+            ) { Text(if (busy) "Saving\u2026" else "Create the role", fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(enabled = !busy) { onClose() }
+                    .padding(8.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+        }
+    }
+}
