@@ -295,7 +295,6 @@ onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).app
 }
 }
 }
-}
 fun initials(name: String): String {
 val parts = name.trim().split(" ").filter { it.isNotEmpty() }
 if (parts.isEmpty()) return "?"
@@ -341,6 +340,8 @@ onCustomAccent: (Int?) -> Unit, onCustomBg: (Int?) -> Unit, onTypeface: (String)
 onUnderlineLinks: (Boolean) -> Unit, onFlatBackground: (Boolean) -> Unit, onLessMotion: (Boolean) -> Unit
 ) {
 val scope = rememberCoroutineScope()
+val appCtx = LocalContext.current
+val prefs = remember { appCtx.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE) }
 var member by remember { mutableStateOf<Member?>(null) }
 var roles by remember { mutableStateOf<List<Role>>(emptyList()) }
 var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
@@ -365,6 +366,11 @@ var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
 var commentDraft by remember { mutableStateOf("") }
 var composerBusy by remember { mutableStateOf(false) }
 var composerError by remember { mutableStateOf<String?>(null) }
+var query by remember { mutableStateOf("") }
+var tourStep by remember { mutableStateOf(-1) }
+fun maybeShowTour() {
+if (!prefs.getBoolean("tour_seen", false)) tourStep = 0
+}
 fun load(m: Member, b: String) {
 scope.launch {
 try {
@@ -430,6 +436,7 @@ suKey = ""
 suName = ""
 name = ""
 member = row
+maybeShowTour()
 load(row, board)
 }
 } catch (e: Exception) {
@@ -518,6 +525,7 @@ note = "This account is banned"
 } else {
 roles = withContext(Dispatchers.IO) { Wc.loadRoles() }
 member = row
+maybeShowTour()
 load(row, board)
 }
 } else {
@@ -616,13 +624,42 @@ RoundedCornerShape(999.dp)
 if (on) pal.accent.copy(alpha = 0.55f) else pal.line,
 RoundedCornerShape(999.dp)
 )
-.clickable { board = id; load(m, id) }
+.clickable { board = id; query = ""; load(m, id) }
 .padding(horizontal = 14.dp, vertical = 8.dp)
 ) {
 Text(label, color = if (on) pal.accentText else pal.dim,
 fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 }
 }
+}
+Spacer(Modifier.height(10.dp))
+Row(
+modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+OutlinedTextField(
+value = query,
+onValueChange = { query = it.take(60) },
+singleLine = true,
+placeholder = { Text("Search posts", color = pal.dim, fontSize = 13.sp) },
+textStyle = TextStyle(fontSize = 13.5.sp, color = pal.txt),
+trailingIcon = {
+if (query.isNotEmpty()) {
+Text(
+"\u00d7",
+color = pal.dim,
+fontSize = 20.sp,
+fontWeight = FontWeight.Bold,
+modifier = Modifier
+.clickable { query = "" }
+.padding(horizontal = 10.dp, vertical = 4.dp)
+)
+}
+},
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(14.dp),
+colors = outlinedColors(pal)
+)
 }
 Box(modifier = Modifier.fillMaxWidth().height(1.dp).padding(top = 12.dp)
 .background(pal.line))
@@ -631,11 +668,20 @@ Text(it, color = pal.danger, fontSize = 12.sp,
 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
 }
+val needle = query.trim().lowercase()
+val shown = posts
+.filter { p ->
+needle.isEmpty() || p.body.lowercase().contains(needle) ||
+p.author.lowercase().contains(needle) ||
+(p.tag ?: "").lowercase().contains(needle)
+}
+.sortedByDescending { it.pinned }
+val canPinPosts = hasPerm(m, roles, "pin_posts")
 LazyColumn(
 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
 ) {
-items(posts) { p ->
+items(shown) { p ->
 PostCard(
 pal = pal, scale = scale,
 p = p, me = m,
@@ -653,16 +699,22 @@ note = "Could not load comments: " + e.message
 }
 },
 onDelete = { act { Wc.deletePost(p.id) } },
-onVote = { choice -> act { Wc.vote(p.id, choice, p.myVote == choice) } }
+onVote = { choice -> act { Wc.vote(p.id, choice, p.myVote == choice) } },
+canPin = canPinPosts,
+onPin = { act { Wc.setPinned(p.id, !p.pinned) } }
 )
 }
-if (posts.isEmpty()) {
+if (shown.isEmpty()) {
 item {
 Column(
 modifier = Modifier.fillMaxWidth().padding(28.dp),
 horizontalAlignment = Alignment.CenterHorizontally
 ) {
-Text("Nothing on this board yet.", color = pal.dim, fontSize = 13.sp)
+Text(
+if (posts.isEmpty()) "Nothing on this board yet."
+else "No posts match \"" + query.trim() + "\"",
+color = pal.dim, fontSize = 13.sp
+)
 }
 }
 }
@@ -757,6 +809,11 @@ val prev = member
 member = updated
 if (prev != null && updated.klass != prev.klass) load(updated, board)
 },
+onShowTour = {
+showSettings = false
+prefs.edit().putBoolean("tour_seen", false).apply()
+tourStep = 0
+},
 onClose = { showSettings = false },
 onSignOut = {
 showSettings = false
@@ -767,6 +824,8 @@ composerBusy = false
 composerError = null
 posts = emptyList()
 board = "announcements"
+query = ""
+tourStep = -1
 secret = ""
 note = null
 roles = emptyList()
@@ -797,6 +856,41 @@ if (!canManage(updated, roles)) showAdmin = false
 },
 onBoardRefresh = { refresh() },
 onClose = { showAdmin = false }
+)
+}
+if (tourStep >= 0) {
+val tourCards = listOf(
+TourCard(
+"The boards",
+"The pills under the header switch boards: Announcements, Homework, Matches, Lost & found and General. Due gathers every post with a due date."
+),
+TourCard(
+"Posting",
+"Tap Post at the top right. The two pills under the box set a tag and a due date, and the \u22ef button adds a poll or a file."
+),
+TourCard(
+"Reactions and replies",
+"Tap an emoji to react, Comments to read and reply, I did it to tick off homework, Share to send a post to another app."
+),
+TourCard(
+"Admin",
+if (canManage(m, roles)) "The Admin button at the top opens People, Reports and Roles for your class."
+else "If you are made a helper, sub-admin or admin, an Admin button appears at the top for people, reports and roles."
+),
+TourCard(
+"Settings",
+"The gear opens Settings: Look for theme, accent, text size and accessibility, Profile to change your name, and Account to claim admin with a code or sign out."
+)
+)
+TourOverlay(
+pal = pal,
+cards = tourCards,
+step = tourStep,
+onStep = { tourStep = it },
+onDone = {
+prefs.edit().putBoolean("tour_seen", true).apply()
+tourStep = -1
+}
 )
 }
 }
@@ -924,7 +1018,6 @@ else -> pal.txt
 fontSize = 12.5.sp,
 fontWeight = if (isSel || isToday) FontWeight.Bold else FontWeight.Normal
 )
-}
 }
 }
 }
@@ -1139,6 +1232,7 @@ typeface: String, underlineLinks: Boolean, flatBackground: Boolean, lessMotion: 
 onCustomAccent: (Int?) -> Unit, onCustomBg: (Int?) -> Unit, onTypeface: (String) -> Unit,
 onUnderlineLinks: (Boolean) -> Unit, onFlatBackground: (Boolean) -> Unit, onLessMotion: (Boolean) -> Unit,
 onMemberUpdate: (Member) -> Unit,
+onShowTour: () -> Unit,
 onClose: () -> Unit, onSignOut: () -> Unit
 ) {
 val ctx = LocalContext.current
@@ -1262,16 +1356,24 @@ modifier = Modifier
 .background(pal.accent, RoundedCornerShape(12.dp))
 .clickable(enabled = !profileBusy) {
 val clean = nameDraft.trim()
-if (clean.isEmpty()) {
-profileError = "Name cannot be empty"
+if (clean.length < 2 || clean.length > 30) {
+profileError = "Name needs 2 to 30 characters"
 } else {
 profileBusy = true
 profileError = null
 scope.launch {
 try {
-withContext(Dispatchers.IO) { Wc.setMemberName(member.uid, clean) }
+val res = withContext(Dispatchers.IO) { Wc.setMyName(clean) }
+when (res) {
+"ok" -> {
 onMemberUpdate(member.copy(name = clean))
 editStage = null
+}
+"bad_name" -> profileError = "Name needs 2 to 30 characters"
+"not_signed_in" -> profileError = "Sign in again to change your name"
+"no_member" -> profileError = "No member account on this phone"
+else -> profileError = "Could not save your name: " + res
+}
 } catch (e: Exception) {
 profileError = "Could not save your name: " + e.message
 }
@@ -1663,6 +1765,19 @@ val cn = clearedNote
 if (cn != null) {
 Spacer(Modifier.height(6.dp))
 Text(cn, color = pal.dim, fontSize = 11.5.sp)
+}
+Spacer(Modifier.height(12.dp))
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.background(pal.strongBg, RoundedCornerShape(14.dp))
+.border(1.dp, pal.line, RoundedCornerShape(14.dp))
+.clickable { onShowTour() }
+.padding(vertical = 12.dp),
+contentAlignment = Alignment.Center
+) {
+Text("Show the tour again", color = pal.txt, fontSize = 13.5.sp,
+fontWeight = FontWeight.SemiBold)
 }
 Spacer(Modifier.height(18.dp))
 Text("App version", color = pal.dim, fontSize = 11.5.sp)
