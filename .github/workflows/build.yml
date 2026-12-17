@@ -19,8 +19,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Put the signing key in place
-        run: base64 -d signing-key.b64 > westconnect.p12
+      - name: Make the signing key if it is missing
+        run: |
+          if [ ! -f westconnect2.p12 ]; then
+            keytool -genkeypair -keystore westconnect2.p12 -storetype PKCS12 -storepass westconnect -keypass westconnect -alias westconnect -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=WestConnect, O=WestConnect, C=EG"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add westconnect2.p12
+            git commit -m "Create the fixed signing key [skip ci]"
+            git push
+          fi
 
       - uses: gradle/actions/setup-gradle@v3
         with:
@@ -37,6 +45,9 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk westconnect.apk
           cp app/build/outputs/apk/debug/app-debug.apk "westconnect-${{ steps.sha.outputs.short }}.apk"
+
+      - name: Check the signature
+        run: "$ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose --print-certs westconnect.apk"
 
       - name: Publish it
         uses: softprops/action-gh-release@v2
