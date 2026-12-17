@@ -23,7 +23,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
-          key: wc-debug-keystore-v1
+          key: wc-debug-keystore-v2
 
       - uses: gradle/actions/setup-gradle@v3
         with:
@@ -33,14 +33,18 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Name it
-        run: cp app/build/outputs/apk/debug/app-debug.apk westconnect.apk
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk westconnect.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "westconnect-${GITHUB_SHA::7}.apk"
 
       - name: Publish it
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: WestConnect APK
-          body: Native app, built from the latest commit. Tap westconnect.apk to install.
-          files: westconnect.apk
+          body: Native app, built from the latest commit. The file with the short code in its name is the newest one.
+          files: |
+            westconnect.apk
+            westconnect-${{ github.sha }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
