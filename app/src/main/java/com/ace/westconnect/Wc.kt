@@ -33,12 +33,12 @@ object Wc {
         conn.readTimeout = 20000
         conn.setRequestProperty("apikey", KEY)
         conn.setRequestProperty("Accept", "application/json")
+        token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(body.toByteArray()) }
         }
-        token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
