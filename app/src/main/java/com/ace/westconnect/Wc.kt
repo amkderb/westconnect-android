@@ -23,6 +23,77 @@ data class Post(
     val fileUrl: String? = null, val fileName: String? = null
 )
 
+data class Perm(val key: String, val label: String, val desc: String)
+
+data class Role(
+    val name: String,
+    val perms: Map<String, Boolean>,
+    val builtIn: Boolean,
+    val klass: String?
+)
+
+data class AdminReport(
+    val id: String, val postId: String?, val reporter: String, val reason: String,
+    val klass: String?, val status: String, val createdAt: String,
+    val postAuthor: String?, val postBody: String?
+)
+
+val PERMS = listOf(
+    Perm("pin_posts", "Pin posts", "Keep a post at the top of a board"),
+    Perm("accept_requests", "Accept requests", "Approve or decline people asking to join"),
+    Perm("delete_posts", "Delete posts", "Remove anyone's post, not just their own"),
+    Perm("ban_people", "Ban people", "Stop someone reading and posting"),
+    Perm("post_announcements", "Post announcements", "Write on the Announcements board"),
+    Perm("manage_members", "Change roles", "Give people roles in this class"),
+    Perm("edit_roles", "Edit roles", "Make new roles and change what they can do"),
+    Perm("all_classes", "Every class", "See and act outside their own class"),
+    Perm("view_stats", "Diagnostics", "See the numbers in the Admin screen")
+)
+
+val PERM_KEYS = PERMS.map { it.key }
+
+fun roleName(name: String): String = if (name == "subadmin") "sub-admin" else name
+
+fun fallbackRoles(): List<Role> = listOf(
+    Role("member", emptyMap(), true, null),
+    Role("helper", mapOf("pin_posts" to true, "accept_requests" to true), true, null),
+    Role(
+        "subadmin",
+        mapOf(
+            "pin_posts" to true, "accept_requests" to true, "delete_posts" to true,
+            "ban_people" to true, "post_announcements" to true, "manage_members" to true,
+            "view_stats" to true
+        ),
+        true, null
+    ),
+    Role("admin", PERM_KEYS.associateWith { true }, true, null)
+)
+
+fun rolePerms(roles: List<Role>, name: String): Map<String, Boolean> {
+    val r = roles.firstOrNull { it.name == name }
+    if (r != null) return r.perms
+    val f = fallbackRoles().firstOrNull { it.name == name }
+    return if (f != null) f.perms else emptyMap()
+}
+
+fun hasPerm(member: Member, roles: List<Role>, key: String): Boolean {
+    if (member.role == "admin") return true
+    return rolePerms(roles, member.role)[key] == true
+}
+
+fun isSuper(member: Member): Boolean = member.role == "admin"
+
+fun canManage(member: Member, roles: List<Role>): Boolean {
+    if (member.role == "admin") return true
+    val p = rolePerms(roles, member.role)
+    return p["pin_posts"] == true || p["accept_requests"] == true || p["delete_posts"] == true ||
+        p["ban_people"] == true || p["post_announcements"] == true || p["manage_members"] == true ||
+        p["edit_roles"] == true || p["view_stats"] == true
+}
+
+fun canEditRoles(member: Member, roles: List<Role>): Boolean =
+    isSuper(member) || hasPerm(member, roles, "edit_roles")
+
 object Wc {
     const val VERSION = "1.3"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
@@ -335,5 +406,163 @@ object Wc {
     fun addComment(postId: String, author: String, body: String) {
         call("POST", "/rest/v1/comments",
             JSONObject().put("post_id", postId).put("author", author).put("body", body).toString())
+    }
+
+    private fun e(v: String): String = URLEncoder.encode(v, "UTF-8")
+
+    private fun permsJson(perms: Map<String, Boolean>): JSONObject {
+        val o = JSONObject()
+        PERMS.forEach { p -> o.put(p.key, perms[p.key] == true) }
+        return o
+    }
+
+    fun roles(): List<Role> {
+        val arr = JSONArray(call("GET", "/rest/v1/roles?select=name,perms,built_in,class&order=name"))
+        val list = ArrayList<Role>()
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            val perms = HashMap<String, Boolean>()
+            val po = r.optJSONObject("perms")
+            if (po != null) {
+                val keys = po.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (po.optBoolean(k, false)) perms[k] = true
+                }
+            }
+            val klass = if (r.isNull("class")) null else r.optString("class", "").ifEmpty { null }
+            list.add(Role(
+                name = r.optString("name", ""),
+                perms = perms,
+                builtIn = r.optBoolean("built_in", false),
+                klass = klass
+            ))
+        }
+        return list
+    }
+
+    fun loadRoles(): List<Role> {
+        return try {
+            val r = roles()
+            if (r.isEmpty()) fallbackRoles() else r
+        } catch (ex: Exception) {
+            fallbackRoles()
+        }
+    }
+
+    fun adminMembers(): List<Member> {
+        val arr = JSONArray(call("GET", "/rest/v1/members?select=id,name,class,role,banned,approved,ban_reason,uid,created_at&order=created_at"))
+        val list = ArrayList<Member>()
+        for (i in 0 until arr.length()) {
+            val m = arr.getJSONObject(i)
+            list.add(Member(
+                id = m.optString("id", ""),
+                name = m.optString("name", ""),
+                klass = m.optString("class", ""),
+                role = m.optString("role", "member"),
+                banned = m.optBoolean("banned", false),
+                uid = m.optString("uid", "")
+            ))
+        }
+        return list
+    }
+
+    fun adminReports(): List<AdminReport> {
+        val arr = JSONArray(call("GET", "/rest/v1/reports?select=id,post_id,reporter,reason,class,status,created_at&status=eq.open&order=created_at.desc&limit=30"))
+        val raw = ArrayList<AdminReport>()
+        val ids = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            val pid = if (r.isNull("post_id")) null else r.optString("post_id", "").ifEmpty { null }
+            if (pid != null) ids.add(pid)
+            raw.add(AdminReport(
+                id = r.optString("id", ""),
+                postId = pid,
+                reporter = r.optString("reporter", ""),
+                reason = r.optString("reason", ""),
+                klass = if (r.isNull("class")) null else r.optString("class", "").ifEmpty { null },
+                status = r.optString("status", "open"),
+                createdAt = r.optString("created_at", ""),
+                postAuthor = null,
+                postBody = null
+            ))
+        }
+        if (ids.isEmpty()) return raw
+        val unique = ids.distinct()
+        val filter = "in." + e("(" + unique.joinToString(",") + ")")
+        val parr = JSONArray(call("GET", "/rest/v1/posts?select=id,body,author&id=$filter"))
+        val posts = HashMap<String, Pair<String, String>>()
+        for (i in 0 until parr.length()) {
+            val p = parr.getJSONObject(i)
+            posts[p.optString("id", "")] = p.optString("author", "") to p.optString("body", "")
+        }
+        return raw.map { rep ->
+            val p = if (rep.postId != null) posts[rep.postId] else null
+            if (p == null) rep else rep.copy(postAuthor = p.first, postBody = p.second)
+        }
+    }
+
+    private fun updateMember(uid: String, patch: JSONObject) {
+        call("PATCH", "/rest/v1/members?uid=eq." + e(uid), patch.toString(), "return=minimal")
+    }
+
+    fun setMemberRole(uid: String, role: String) {
+        updateMember(uid, JSONObject().put("role", role))
+    }
+
+    fun setMemberClass(uid: String, klass: String, resetRole: Boolean) {
+        val patch = JSONObject().put("class", klass)
+        if (resetRole) patch.put("role", "member")
+        updateMember(uid, patch)
+    }
+
+    fun setBanned(uid: String, banned: Boolean, reason: String?) {
+        val patch = JSONObject().put("banned", banned)
+        if (banned && reason != null) patch.put("ban_reason", reason)
+        else patch.put("ban_reason", JSONObject.NULL)
+        updateMember(uid, patch)
+    }
+
+    fun deleteMember(uid: String) {
+        call("DELETE", "/rest/v1/members?uid=eq." + e(uid), null, "return=minimal")
+    }
+
+    fun updateReport(id: String, status: String) {
+        call(
+            "PATCH", "/rest/v1/reports?id=eq." + e(id),
+            JSONObject().put("status", status).toString(), "return=minimal"
+        )
+    }
+
+    fun logMod(actor: String, action: String, target: String?, klass: String?) {
+        try {
+            val row = JSONObject()
+                .put("actor", actor)
+                .put("action", action)
+                .put("target", target ?: JSONObject.NULL)
+                .put("class", klass ?: JSONObject.NULL)
+            call("POST", "/rest/v1/mod_log", row.toString())
+        } catch (ex: Exception) {
+        }
+    }
+
+    fun saveRole(name: String, perms: Map<String, Boolean>, klass: String?) {
+        val row = JSONObject()
+            .put("perms", permsJson(perms))
+            .put("class", klass ?: JSONObject.NULL)
+        call("PATCH", "/rest/v1/roles?name=eq." + e(name), row.toString(), "return=minimal")
+    }
+
+    fun addRole(name: String, perms: Map<String, Boolean>, klass: String?) {
+        val row = JSONObject()
+            .put("name", name)
+            .put("perms", permsJson(perms))
+            .put("built_in", false)
+            .put("class", klass ?: JSONObject.NULL)
+        call("POST", "/rest/v1/roles", row.toString())
+    }
+
+    fun deleteRole(name: String) {
+        call("DELETE", "/rest/v1/roles?name=eq." + e(name), null, "return=minimal")
     }
 }
