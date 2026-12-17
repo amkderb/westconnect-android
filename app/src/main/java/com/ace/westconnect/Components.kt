@@ -340,7 +340,6 @@ onClick = { tag = t; tagMenu = false }
 }
 }
 }
-}
 Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -632,8 +631,12 @@ Spacer(Modifier.height(12.dp))
 Text(if (useCode) "Passcode" else "Password", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(4.dp))
 OutlinedTextField(
-value = secret, onValueChange = onSecret, singleLine = true,
-placeholder = { Text(if (useCode) "4 digits" else "your password", color = pal.dim) },
+value = secret,
+onValueChange = { v ->
+onSecret(if (useCode) v.filter { it.isDigit() }.take(6) else v.take(64))
+},
+singleLine = true,
+placeholder = { Text(if (useCode) "4 to 6 digits" else "your password", color = pal.dim) },
 visualTransformation = PasswordVisualTransformation(),
 keyboardOptions = KeyboardOptions(
 keyboardType = if (useCode) KeyboardType.Number else KeyboardType.Password
