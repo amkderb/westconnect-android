@@ -345,10 +345,10 @@ DropdownMenuItem(
 text = { Text(t) },
 onClick = { tag = t; tagMenu = false }
 )
-}
-}
-}
-}
+} // forEach tag
+} // tag menu
+} // tag box
+} // due and tag row
 Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -1828,18 +1828,18 @@ color = pal.accentText,
 fontSize = 13.5.sp,
 fontWeight = FontWeight.SemiBold
 )
-}
-}
-}
-}
-}
-}
-}
-}
-}
+} // add role box
+} // add role item
+} // edit roles if
+} // roles list
+} // roles tab
+} // tab switch
+} // admin column
+} // admin box
 val sel = selectedMember
 if (sel != null) {
 MemberActionSheet(
+cal = 1,
 pal = pal,
 scale = scale,
 me = me,
