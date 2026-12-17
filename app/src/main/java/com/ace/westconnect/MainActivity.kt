@@ -10,7 +10,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,7 +56,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 val Bg = Color(0xFF080A10)
-val CardSolid = Color(0xFF0F1422)
+val Card = Color(0xFF10152280)
+val CardSolid = Color(0xFF101522)
 val Line = Color(0x17FFFFFF)
 val Txt = Color(0xFFEEF1F7)
 val Dim = Color(0xFF8B93A7)
@@ -71,7 +71,8 @@ val BOARDS = listOf(
     "homework" to "Homework",
     "matches" to "Matches",
     "lostfound" to "Lost & found",
-    "general" to "General"
+    "general" to "General",
+    "due" to "Due"
 )
 
 class MainActivity : ComponentActivity() {
@@ -103,9 +104,7 @@ fun avatarBrush(name: String): Brush {
         listOf(Color(0xFFFFB02E), Color(0xFFFF7A59)),
         listOf(Color(0xFFFF6F91), Color(0xFFB06FFF))
     )
-    val h = name.hashCode()
-    val i = (if (h < 0) -h else h) % palettes.size
-    return Brush.linearGradient(palettes[i])
+    return Brush.linearGradient(palettes[(name.hashCode().let { if (it < 0) -it else it }) % palettes.size])
 }
 
 fun whenText(iso: String): String {
@@ -139,6 +138,9 @@ fun App() {
     var useCode by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var openComments by remember { mutableStateOf<Post?>(null) }
+    var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
+    var commentDraft by remember { mutableStateOf("") }
 
     fun load(m: Member, b: String) {
         scope.launch {
@@ -147,6 +149,22 @@ fun App() {
                 note = null
             } catch (e: Exception) {
                 note = "Could not load: " + e.message
+            }
+        }
+    }
+
+    fun refresh() {
+        val who = member ?: return
+        load(who, board)
+    }
+
+    fun act(block: () -> Unit) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { block() }
+                refresh()
+            } catch (e: Exception) {
+                note = "Something failed: " + e.message
             }
         }
     }
@@ -194,82 +212,128 @@ fun App() {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.size(38.dp).background(Grad, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("WestConnect", color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(m.name + " \u00b7 " + m.klass, color = Dim, fontSize = 11.5.sp)
-            }
-            Box(
-                modifier = Modifier
-                    .background(Color(0x0FFFFFFF), RoundedCornerShape(14.dp))
-                    .border(1.dp, Line, RoundedCornerShape(14.dp))
-                    .clickable { showComposer = true }
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
-            ) {
-                Text("Post", color = Txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            BOARDS.forEach { (id, label) ->
-                val on = id == board
+                Box(
+                    modifier = Modifier.size(38.dp).background(Grad, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("WestConnect", color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(m.name + " \u00b7 " + m.klass, color = Dim, fontSize = 11.5.sp)
+                }
                 Box(
                     modifier = Modifier
-                        .background(
-                            if (on) Accent.copy(alpha = 0.20f) else Color(0x0DFFFFFF),
-                            RoundedCornerShape(999.dp)
-                        )
-                        .border(
-                            1.dp,
-                            if (on) Accent.copy(alpha = 0.55f) else Line,
-                            RoundedCornerShape(999.dp)
-                        )
-                        .clickable { board = id; load(m, id) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .background(Color(0x0FFFFFFF), RoundedCornerShape(14.dp))
+                        .border(1.dp, Line, RoundedCornerShape(14.dp))
+                        .clickable { showComposer = true }
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
-                    Text(label, color = if (on) Color(0xFFDCE4FF) else Dim,
-                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Post", color = Txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-        }
 
-        Spacer(Modifier.height(10.dp))
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Line))
+            Spacer(Modifier.height(12.dp))
 
-        note?.let {
-            Text(it, color = Color(0xFFFF5D6C), fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BOARDS.forEach { (id, label) ->
+                    val on = id == board
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (on) Accent.copy(alpha = 0.20f) else Color(0x0DFFFFFF),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .border(
+                                1.dp,
+                                if (on) Accent.copy(alpha = 0.55f) else Line,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { board = id; load(m, id) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(label, color = if (on) Color(0xFFDCE4FF) else Dim,
+                            fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).padding(top = 12.dp)
+                .background(Line))
+
+            note?.let {
+                Text(it, color = Color(0xFFFF5D6C), fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-            contentPadding = PaddingValues(vertical = 12.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
         ) {
-            items(posts) { p -> PostCard(p) }
+            items(posts) { p ->
+                PostCard(
+                    p = p, me = m,
+                    onReact = { emoji -> act { Wc.setReaction(p.id, emoji, p.myReaction == emoji) } },
+                    onDone = { act { Wc.setDone(p.id, m.name, p.myDone) } },
+                    onComments = {
+                        openComments = p
+                        comments = emptyList()
+                        scope.launch {
+                            try {
+                                comments = withContext(Dispatchers.IO) { Wc.comments(p.id) }
+                            } catch (e: Exception) {
+                                note = "Could not load comments: " + e.message
+                            }
+                        }
+                    },
+                    onDelete = { act { Wc.deletePost(p.id) } }
+                )
+            }
             if (posts.isEmpty()) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text("Nothing on this board yet.", color = Dim, fontSize = 13.sp)
                     }
                 }
             }
         }
+    }
+
+    val cm = openComments
+    if (cm != null) {
+        CommentsSheet(
+            post = cm, comments = comments, draft = commentDraft,
+            onDraft = { commentDraft = it.take(300) },
+            onClose = { openComments = null },
+            onSend = {
+                val text = commentDraft.trim()
+                if (text.isNotEmpty()) {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { Wc.addComment(cm.id, m.name, text) }
+                            commentDraft = ""
+                            comments = withContext(Dispatchers.IO) { Wc.comments(cm.id) }
+                        } catch (e: Exception) {
+                            note = "Could not comment: " + e.message
+                        }
+                    }
+                }
+            }
+        )
     }
 
     if (showComposer) {
@@ -282,7 +346,7 @@ fun App() {
                 if (text.isNotEmpty()) {
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { Wc.post(m, board, text) }
+                            withContext(Dispatchers.IO) { Wc.post(m, if (board == "due") "general" else board, text) }
                             draft = ""
                             showComposer = false
                             load(m, board)
@@ -294,201 +358,5 @@ fun App() {
                 }
             }
         )
-    }
-}
-
-@Composable
-fun Composer(
-    klass: String, draft: String,
-    onDraft: (String) -> Unit, onClose: () -> Unit, onSend: () -> Unit
-) {
-    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color(0xFF0D111A), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .border(1.dp, Line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .padding(18.dp)
-        ) {
-            Text("Post to " + klass, color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraft,
-                placeholder = { Text("Homework, a match, something lost\u2026", color = Dim) },
-                modifier = Modifier.fillMaxWidth().height(120.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = outlinedColors()
-            )
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onSend,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent, contentColor = Color(0xFF08101F)
-                )
-            ) { Text("Post", fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().clickable { onClose() }.padding(8.dp),
-                contentAlignment = Alignment.Center
-            ) { Text("Cancel", color = Dim, fontSize = 13.sp) }
-        }
-    }
-}
-
-@Composable
-fun SignIn(
-    name: String, onName: (String) -> Unit,
-    secret: String, onSecret: (String) -> Unit,
-    useCode: Boolean, onToggle: () -> Unit,
-    busy: Boolean, note: String?, onGo: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.size(38.dp).background(Grad, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text("WestConnect", color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("not signed in", color = Dim, fontSize = 11.5.sp)
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .background(CardSolid, RoundedCornerShape(22.dp))
-                .border(1.dp, Line, RoundedCornerShape(22.dp))
-                .padding(18.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(40.dp).background(Grad, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Sign in to WestConnect", color = Txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (useCode) "Enter your name and passcode." else "Enter your name and password.",
-                color = Dim, fontSize = 12.5.sp
-            )
-            Spacer(Modifier.height(14.dp))
-
-            Text("Name", color = Dim, fontSize = 11.5.sp)
-            Spacer(Modifier.height(4.dp))
-            OutlinedTextField(
-                value = name, onValueChange = onName, singleLine = true,
-                placeholder = { Text("e.g. Ahmed", color = Dim) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = outlinedColors()
-            )
-
-            Spacer(Modifier.height(12.dp))
-            Text(if (useCode) "Passcode" else "Password", color = Dim, fontSize = 11.5.sp)
-            Spacer(Modifier.height(4.dp))
-            OutlinedTextField(
-                value = secret, onValueChange = onSecret, singleLine = true,
-                placeholder = { Text(if (useCode) "4 digits" else "your password", color = Dim) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = if (useCode) KeyboardType.Number else KeyboardType.Password
-                ),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = outlinedColors()
-            )
-
-            if (note != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(note, color = Color(0xFFFF5D6C), fontSize = 12.5.sp)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = onGo,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent,
-                    contentColor = Color(0xFF08101F)
-                )
-            ) {
-                if (busy) CircularProgressIndicator(color = Bg, strokeWidth = 2.dp)
-                else Text("Sign in", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { onToggle() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (useCode) "Use password instead" else "Use passcode instead",
-                    color = Dim, fontSize = 12.5.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun outlinedColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Accent,
-    unfocusedBorderColor = Line,
-    focusedTextColor = Txt,
-    unfocusedTextColor = Txt,
-    focusedContainerColor = Color(0x0DFFFFFF),
-    unfocusedContainerColor = Color(0x0DFFFFFF),
-    cursorColor = Accent
-)
-
-@Composable
-fun PostCard(p: Post) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp)
-            .background(CardSolid, RoundedCornerShape(18.dp))
-            .border(1.dp, Line, RoundedCornerShape(18.dp))
-            .padding(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(28.dp).background(avatarBrush(p.author), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(initials(p.author), color = Color(0xFF08101F),
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(p.author, color = Txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f))
-            Text(whenText(p.created), color = Dim, fontSize = 11.sp)
-        }
-
-        Spacer(Modifier.height(9.dp))
-        Text(p.body, color = Txt, fontSize = 15.sp, lineHeight = 21.sp)
-
-        val bits = ArrayList<String>()
-        p.tag?.let { bits.add(it) }
-        p.due?.let { bits.add("due " + it) }
-        if (bits.isNotEmpty()) {
-            Spacer(Modifier.height(9.dp))
-            Text(bits.joinToString(" \u00b7 "), color = Dim, fontSize = 11.5.sp)
-        }
     }
 }
