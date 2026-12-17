@@ -42,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Typography
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -252,7 +251,7 @@ primary = pal.accent, background = pal.bg, surface = pal.cardSolid, onSurface = 
 )
 }
 val family = pal.fontFamily
-MaterialTheme(colorScheme = scheme, typography = Typography(defaultFontFamily = family)) {
+MaterialTheme(colorScheme = scheme) {
 CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = family)) {
 Box(modifier = Modifier.fillMaxSize().background(pal.pageBg)) {
 App(
