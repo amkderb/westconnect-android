@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,10 @@ data class WcPalette(
     val txt: Color,
     val dim: Color,
     val accent: Color,
-    val accent2: Color
+    val accent2: Color,
+    val bold: Boolean = false,
+    val bigButtons: Boolean = false,
+    val highContrast: Boolean = false
 ) {
     val grad: Brush get() = Brush.linearGradient(listOf(accent, accent2))
     val pageBg: Brush get() = Brush.verticalGradient(
@@ -96,29 +100,31 @@ fun accentPair(key: String): Pair<Color, Color> = when (key) {
     else -> Color(0xFF6F8CFF) to Color(0xFFB06FFF)
 }
 
-fun paletteFor(theme: String, accentKey: String): WcPalette {
+fun paletteFor(theme: String, accentKey: String, highContrast: Boolean = false): WcPalette {
     val pair = accentPair(accentKey)
     return if (theme == "light") {
         WcPalette(
             dark = false,
             bg = Color(0xFFF4F6FB),
             cardSolid = Color(0xFFFFFFFF),
-            line = Color(0x1A000000),
-            txt = Color(0xFF0E1426),
-            dim = Color(0xFF5A6377),
+            line = if (highContrast) Color(0x66000000) else Color(0x1A000000),
+            txt = if (highContrast) Color(0xFF000000) else Color(0xFF0E1426),
+            dim = if (highContrast) Color(0xFF2B3245) else Color(0xFF5A6377),
             accent = pair.first,
-            accent2 = pair.second
+            accent2 = pair.second,
+            highContrast = highContrast
         )
     } else {
         WcPalette(
             dark = true,
             bg = Color(0xFF080A10),
             cardSolid = Color(0xFF101522),
-            line = Color(0x17FFFFFF),
-            txt = Color(0xFFEEF1F7),
-            dim = Color(0xFF8B93A7),
+            line = if (highContrast) Color(0x66FFFFFF) else Color(0x17FFFFFF),
+            txt = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFEEF1F7),
+            dim = if (highContrast) Color(0xFFC9D1E3) else Color(0xFF8B93A7),
             accent = pair.first,
-            accent2 = pair.second
+            accent2 = pair.second,
+            highContrast = highContrast
         )
     }
 }
@@ -139,6 +145,14 @@ val BOARDS = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private var resumeTick by mutableStateOf(0)
+    private var firstResume = true
+
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) firstResume = false else resumeTick++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -147,7 +161,14 @@ class MainActivity : ComponentActivity() {
             var theme by remember { mutableStateOf(prefs.getString("theme", "dark") ?: "dark") }
             var accent by remember { mutableStateOf(prefs.getString("accent", "blue") ?: "blue") }
             var textSize by remember { mutableStateOf(prefs.getString("text_size", "normal") ?: "normal") }
-            val pal = remember(theme, accent) { paletteFor(theme, accent) }
+            var bold by remember { mutableStateOf(prefs.getBoolean("bold_text", false)) }
+            var bigButtons by remember { mutableStateOf(prefs.getBoolean("big_buttons", false)) }
+            var highContrast by remember { mutableStateOf(prefs.getBoolean("high_contrast", false)) }
+            var refreshOnResume by remember { mutableStateOf(prefs.getBoolean("refresh_on_resume", true)) }
+            val pal = remember(theme, accent, highContrast, bold, bigButtons) {
+                paletteFor(theme, accent, highContrast)
+                    .copy(bold = bold, bigButtons = bigButtons, highContrast = highContrast)
+            }
             val scale = remember(textSize) { textScaleFor(textSize) }
             val scheme = if (pal.dark) {
                 darkColorScheme(
@@ -163,9 +184,17 @@ class MainActivity : ComponentActivity() {
                     App(
                         pal = pal, scale = scale,
                         theme = theme, accent = accent, textSize = textSize,
+                        bold = bold, bigButtons = bigButtons, highContrast = highContrast,
+                        refreshOnResume = refreshOnResume, resumeTick = resumeTick,
                         onTheme = { theme = it; prefs.edit().putString("theme", it).apply() },
                         onAccent = { accent = it; prefs.edit().putString("accent", it).apply() },
-                        onTextSize = { textSize = it; prefs.edit().putString("text_size", it).apply() }
+                        onTextSize = { textSize = it; prefs.edit().putString("text_size", it).apply() },
+                        onBold = { bold = it; prefs.edit().putBoolean("bold_text", it).apply() },
+                        onBigButtons = { bigButtons = it; prefs.edit().putBoolean("big_buttons", it).apply() },
+                        onHighContrast = { highContrast = it; prefs.edit().putBoolean("high_contrast", it).apply() },
+                        onRefreshOnResume = {
+                            refreshOnResume = it; prefs.edit().putBoolean("refresh_on_resume", it).apply()
+                        }
                     )
                 }
             }
@@ -210,7 +239,11 @@ fun whenText(iso: String): String {
 fun App(
     pal: WcPalette, scale: Float,
     theme: String, accent: String, textSize: String,
-    onTheme: (String) -> Unit, onAccent: (String) -> Unit, onTextSize: (String) -> Unit
+    bold: Boolean, bigButtons: Boolean, highContrast: Boolean,
+    refreshOnResume: Boolean, resumeTick: Int,
+    onTheme: (String) -> Unit, onAccent: (String) -> Unit, onTextSize: (String) -> Unit,
+    onBold: (Boolean) -> Unit, onBigButtons: (Boolean) -> Unit,
+    onHighContrast: (Boolean) -> Unit, onRefreshOnResume: (Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
 
@@ -245,6 +278,13 @@ fun App(
     fun refresh() {
         val who = member ?: return
         load(who, board)
+    }
+
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0 && refreshOnResume) {
+            val who = member
+            if (who != null) load(who, board)
+        }
     }
 
     fun act(block: () -> Unit) {
@@ -488,8 +528,13 @@ fun App(
     if (showSettings) {
         SettingsSheet(
             pal = pal,
+            member = m,
             theme = theme, accent = accent, textSize = textSize,
             onTheme = onTheme, onAccent = onAccent, onTextSize = onTextSize,
+            bold = bold, onBold = onBold,
+            bigButtons = bigButtons, onBigButtons = onBigButtons,
+            highContrast = highContrast, onHighContrast = onHighContrast,
+            refreshOnResume = refreshOnResume, onRefreshOnResume = onRefreshOnResume,
             onClose = { showSettings = false },
             onSignOut = {
                 showSettings = false

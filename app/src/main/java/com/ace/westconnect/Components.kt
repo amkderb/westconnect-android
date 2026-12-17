@@ -6,6 +6,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -13,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +40,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +57,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -128,7 +135,17 @@ fun Composer(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
+    BackHandler { onClose() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClose() }
+    ) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -136,6 +153,10 @@ fun Composer(
                 .heightIn(max = 620.dp)
                 .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp)
         ) {
@@ -470,13 +491,15 @@ fun PostCard(
                     fontSize = (11f * ts).sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(8.dp))
-            Text(p.author, color = pal.txt, fontSize = (13f * ts).sp, fontWeight = FontWeight.SemiBold,
+            Text(p.author, color = pal.txt, fontSize = (13f * ts).sp,
+                fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
             Text(whenText(p.created), color = pal.dim, fontSize = (11f * ts).sp)
         }
 
         Spacer(Modifier.height(9.dp))
-        Text(p.body, color = pal.txt, fontSize = (15f * ts).sp, lineHeight = (21f * ts).sp)
+        Text(p.body, color = pal.txt, fontSize = (15f * ts).sp, lineHeight = (21f * ts).sp,
+            fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Normal)
 
         val bits = ArrayList<String>()
         p.tag?.let { bits.add(it) }
@@ -577,7 +600,10 @@ fun Chip(
             .background(bg, RoundedCornerShape(999.dp))
             .border(1.dp, border, RoundedCornerShape(999.dp))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(
+                horizontal = if (pal.bigButtons) 16.dp else 12.dp,
+                vertical = if (pal.bigButtons) 11.dp else 7.dp
+            )
     ) {
         Text(text, color = fg, fontSize = (12f * scale).sp)
     }
@@ -590,7 +616,16 @@ fun CommentsSheet(
     onDraft: (String) -> Unit, onClose: () -> Unit, onSend: () -> Unit
 ) {
     val ts = scale
-    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
+    BackHandler { onClose() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClose() }
+    ) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -598,6 +633,10 @@ fun CommentsSheet(
                 .height(460.dp)
                 .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -615,8 +654,10 @@ fun CommentsSheet(
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(comments) { c ->
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Text(c.author, color = pal.txt, fontSize = (12f * ts).sp, fontWeight = FontWeight.SemiBold)
-                        Text(c.body, color = pal.txt, fontSize = (13.5f * ts).sp)
+                        Text(c.author, color = pal.txt, fontSize = (12f * ts).sp,
+                            fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.SemiBold)
+                        Text(c.body, color = pal.txt, fontSize = (13.5f * ts).sp,
+                            fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
                 if (comments.isEmpty()) {
@@ -649,13 +690,110 @@ fun CommentsSheet(
 }
 
 @Composable
+fun ToggleRow(
+    pal: WcPalette,
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    subtitle: String? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                color = pal.txt,
+                fontSize = 13.5.sp,
+                fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Medium
+            )
+            if (subtitle != null) {
+                Text(subtitle, color = pal.dim, fontSize = 11.5.sp)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = pal.onAccent,
+                checkedTrackColor = pal.accent,
+                checkedBorderColor = pal.accent,
+                uncheckedThumbColor = pal.dim,
+                uncheckedTrackColor = pal.chipBg,
+                uncheckedBorderColor = pal.line
+            )
+        )
+    }
+}
+
+@Composable
+fun InfoRow(pal: WcPalette, label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(pal.chipBg, RoundedCornerShape(12.dp))
+            .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = pal.dim, fontSize = 12.sp, modifier = Modifier.width(64.dp))
+        Text(
+            value,
+            color = pal.txt,
+            fontSize = 13.sp,
+            fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+fun SignOutBox(pal: WcPalette, onSignOut: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(pal.danger.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .border(1.dp, pal.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .clickable { onSignOut() }
+            .padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("Sign out", color = pal.dangerText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 fun SettingsSheet(
     pal: WcPalette,
+    member: Member,
     theme: String, accent: String, textSize: String,
     onTheme: (String) -> Unit, onAccent: (String) -> Unit, onTextSize: (String) -> Unit,
+    bold: Boolean, onBold: (Boolean) -> Unit,
+    bigButtons: Boolean, onBigButtons: (Boolean) -> Unit,
+    highContrast: Boolean, onHighContrast: (Boolean) -> Unit,
+    refreshOnResume: Boolean, onRefreshOnResume: (Boolean) -> Unit,
     onClose: () -> Unit, onSignOut: () -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    var tab by remember { mutableStateOf("Profile") }
+    var copied by remember { mutableStateOf(false) }
+    var clearedNote by remember { mutableStateOf<String?>(null) }
+
+    BackHandler { onClose() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClose() }
+    ) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -663,6 +801,10 @@ fun SettingsSheet(
                 .heightIn(max = 620.dp)
                 .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp)
         ) {
@@ -674,64 +816,211 @@ fun SettingsSheet(
                 ) { Text("Close", color = pal.dim, fontSize = 12.5.sp) }
             }
 
-            Spacer(Modifier.height(14.dp))
-            Text("Theme", color = pal.dim, fontSize = 11.5.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip(pal = pal, text = "Dark", on = theme != "light", onClick = { onTheme("dark") })
-                Chip(pal = pal, text = "Light", on = theme == "light", onClick = { onTheme("light") })
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("Profile", "Look", "Alerts", "Data", "Account").forEach { name ->
+                    Chip(pal = pal, text = name, on = tab == name, onClick = { tab = name })
+                }
             }
 
             Spacer(Modifier.height(16.dp))
-            Text("Accent colour", color = pal.dim, fontSize = 11.5.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ACCENTS.forEach { pair ->
-                    val key = pair.first
-                    val color = pair.second
-                    val selected = (if (accent.isEmpty()) "blue" else accent) == key
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(color, CircleShape)
-                            .border(
-                                if (selected) 3.dp else 1.dp,
-                                if (selected) pal.txt else pal.line,
-                                CircleShape
+
+            when (tab) {
+                "Profile" -> {
+                    Column {
+                        Text("Profile", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        InfoRow(pal, "Name", member.name)
+                        Spacer(Modifier.height(8.dp))
+                        InfoRow(pal, "Class", member.klass)
+                        Spacer(Modifier.height(8.dp))
+                        InfoRow(pal, "Role", member.role)
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(pal.strongBg, RoundedCornerShape(14.dp))
+                                .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    clip.setText(AnnotatedString(member.name + " \u00b7 " + member.klass))
+                                    copied = true
+                                }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Copy account details", color = pal.txt, fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        if (copied) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Copied name and class to the clipboard", color = pal.dim, fontSize = 11.5.sp)
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        SignOutBox(pal, onSignOut)
+                    }
+                }
+                "Look" -> {
+                    Column {
+                        Text("Theme", color = pal.dim, fontSize = 11.5.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip(pal = pal, text = "Dark", on = theme != "light", onClick = { onTheme("dark") })
+                            Chip(pal = pal, text = "Light", on = theme == "light", onClick = { onTheme("light") })
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        Text("Accent colour", color = pal.dim, fontSize = 11.5.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ACCENTS.forEach { pair ->
+                                val key = pair.first
+                                val color = pair.second
+                                val selected = (if (accent.isEmpty()) "blue" else accent) == key
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(color, CircleShape)
+                                        .border(
+                                            if (selected) 3.dp else 1.dp,
+                                            if (selected) pal.txt else pal.line,
+                                            CircleShape
+                                        )
+                                        .clickable { onAccent(key) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Text("\u2713", color = pal.onAccent, fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        Text("Text size", color = pal.dim, fontSize = 11.5.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("small" to "Small", "normal" to "Normal", "large" to "Large").forEach { pair ->
+                                val key = pair.first
+                                val label = pair.second
+                                val selected = (if (textSize.isEmpty()) "normal" else textSize) == key
+                                Chip(pal = pal, text = label, on = selected, onClick = { onTextSize(key) })
+                            }
+                        }
+
+                        Spacer(Modifier.height(18.dp))
+                        Text("Display", color = pal.dim, fontSize = 11.5.sp)
+                        Spacer(Modifier.height(4.dp))
+                        ToggleRow(
+                            pal = pal,
+                            title = "Bold text",
+                            checked = bold,
+                            onChange = onBold,
+                            subtitle = "Post body and names in bold"
+                        )
+                        ToggleRow(
+                            pal = pal,
+                            title = "Bigger buttons",
+                            checked = bigButtons,
+                            onChange = onBigButtons,
+                            subtitle = "More padding on chips and buttons"
+                        )
+                        ToggleRow(
+                            pal = pal,
+                            title = "High contrast",
+                            checked = highContrast,
+                            onChange = onHighContrast,
+                            subtitle = "Brighter text and stronger borders"
+                        )
+                    }
+                }
+                "Alerts" -> {
+                    Column {
+                        Text("Alerts", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        ToggleRow(
+                            pal = pal,
+                            title = "Refresh when I come back to the app",
+                            checked = refreshOnResume,
+                            onChange = onRefreshOnResume,
+                            subtitle = "Reload the current board when you return to WestConnect"
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text("Signed-in account", color = pal.dim, fontSize = 11.5.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(pal.chipBg, RoundedCornerShape(12.dp))
+                                .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                member.name,
+                                color = pal.txt,
+                                fontSize = 13.sp,
+                                fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
                             )
-                            .clickable { onAccent(key) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (selected) {
-                            Text("\u2713", color = pal.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("read only", color = pal.dim, fontSize = 11.sp)
                         }
                     }
                 }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Text("Text size", color = pal.dim, fontSize = 11.5.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("small" to "Small", "normal" to "Normal", "large" to "Large").forEach { pair ->
-                    val key = pair.first
-                    val label = pair.second
-                    val selected = (if (textSize.isEmpty()) "normal" else textSize) == key
-                    Chip(pal = pal, text = label, on = selected, onClick = { onTextSize(key) })
+                "Data" -> {
+                    Column {
+                        Text("Data", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(pal.strongBg, RoundedCornerShape(14.dp))
+                                .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    Wc.clearImageCache()
+                                    clearedNote = "Image cache cleared"
+                                    Toast.makeText(ctx, "Image cache cleared", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Clear image cache", color = pal.txt, fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        val cn = clearedNote
+                        if (cn != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(cn, color = pal.dim, fontSize = 11.5.sp)
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text("App version", color = pal.dim, fontSize = 11.5.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "WestConnect " + Wc.VERSION,
+                            color = pal.txt,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
-            }
-
-            Spacer(Modifier.height(22.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(pal.danger.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .border(1.dp, pal.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                    .clickable { onSignOut() }
-                    .padding(vertical = 13.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Sign out", color = pal.dangerText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                else -> {
+                    Column {
+                        Text("Account", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Your account and its posts live on the WestConnect server. " +
+                                "Signing out clears this phone back to the sign-in screen.",
+                            color = pal.dim,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        SignOutBox(pal, onSignOut)
+                    }
+                }
             }
         }
     }

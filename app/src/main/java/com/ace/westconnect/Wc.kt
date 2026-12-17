@@ -24,6 +24,7 @@ data class Post(
 )
 
 object Wc {
+    const val VERSION = "1.3"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
     private const val BUCKET = "files"
@@ -240,6 +241,10 @@ object Wc {
     }
 
     private val imageCache = HashMap<String, Bitmap>()
+
+    fun clearImageCache() {
+        synchronized(imageCache) { imageCache.clear() }
+    }
 
     fun fetchImage(url: String): Bitmap? {
         return try {
