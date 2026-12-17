@@ -11,8 +11,23 @@ android {
         applicationId = "com.ace.westconnect"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1"
+        versionCode = 30
+        versionName = "1.3"
+    }
+
+    signingConfigs {
+        create("fixed") {
+            storeFile = rootProject.file("westconnect.p12")
+            storePassword = "westconnect"
+            keyAlias = "westconnect"
+            keyPassword = "westconnect"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
     }
 
     buildFeatures {
