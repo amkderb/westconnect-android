@@ -9,14 +9,20 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 
 data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean)
+
+data class Comment(val id: String, val author: String, val body: String, val created: String)
+
 data class Post(
     val id: String, val board: String, val body: String, val author: String,
-    val uid: String, val pinned: Boolean, val created: String, val due: String?, val tag: String?
+    val uid: String, val pinned: Boolean, val created: String, val due: String?, val tag: String?,
+    val doneNames: List<String>, val myDone: Boolean,
+    val counts: Map<String, Int>, val myReaction: String?
 )
 
 object Wc {
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
+    val EMOJIS = listOf("\uD83D\uDC4D", "\uD83D\uDE02", "\u2764\uFE0F", "\uD83D\uDE2E")
 
     var token: String? = null
     var uid: String? = null
@@ -26,7 +32,7 @@ object Wc {
         return d.joinToString("") { "%02x".format(it) }
     }
 
-    private fun call(method: String, path: String, body: String? = null): String {
+    private fun call(method: String, path: String, body: String? = null, prefer: String? = null): String {
         val conn = URL(BASE + path).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 15000
@@ -34,6 +40,7 @@ object Wc {
         conn.setRequestProperty("apikey", KEY)
         conn.setRequestProperty("Accept", "application/json")
         token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+        prefer?.let { conn.setRequestProperty("Prefer", it) }
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
@@ -82,13 +89,43 @@ object Wc {
 
     fun posts(klass: String, board: String?): List<Post> {
         val enc = URLEncoder.encode("eq.$klass", "UTF-8")
-        var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,tag" +
+        val meId = uid ?: ""
+        var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,tag," +
+            "reactions(uid,emoji),post_done(name,uid)" +
             "&class=$enc&order=created_at.desc&limit=60"
-        if (board != null) path += "&board=" + URLEncoder.encode("eq.$board", "UTF-8")
+        if (board == "due") {
+            path += "&due_date=not.is.null"
+        } else if (board != null) {
+            path += "&board=" + URLEncoder.encode("eq.$board", "UTF-8")
+        }
         val arr = JSONArray(call("GET", path))
         val list = ArrayList<Post>()
         for (i in 0 until arr.length()) {
             val p = arr.getJSONObject(i)
+
+            val done = ArrayList<String>()
+            var mine = false
+            val pd = p.optJSONArray("post_done")
+            if (pd != null) {
+                for (j in 0 until pd.length()) {
+                    val o = pd.getJSONObject(j)
+                    done.add(o.optString("name", ""))
+                    if (meId.isNotEmpty() && o.optString("uid", "") == meId) mine = true
+                }
+            }
+
+            val counts = HashMap<String, Int>()
+            var mineEmoji: String? = null
+            val rx = p.optJSONArray("reactions")
+            if (rx != null) {
+                for (j in 0 until rx.length()) {
+                    val o = rx.getJSONObject(j)
+                    val e = o.optString("emoji", "")
+                    counts[e] = (counts[e] ?: 0) + 1
+                    if (meId.isNotEmpty() && o.optString("uid", "") == meId) mineEmoji = e
+                }
+            }
+
             list.add(
                 Post(
                     id = p.getString("id"),
@@ -99,7 +136,9 @@ object Wc {
                     pinned = p.optBoolean("pinned", false),
                     created = p.optString("created_at", ""),
                     due = if (p.isNull("due_date")) null else p.optString("due_date"),
-                    tag = if (p.isNull("tag")) null else p.optString("tag")
+                    tag = if (p.isNull("tag")) null else p.optString("tag"),
+                    doneNames = done, myDone = mine,
+                    counts = counts, myReaction = mineEmoji
                 )
             )
         }
@@ -113,5 +152,50 @@ object Wc {
             .put("author", member.name)
             .put("class", member.klass)
         call("POST", "/rest/v1/posts", row.toString())
+    }
+
+    fun deletePost(id: String) {
+        call("DELETE", "/rest/v1/posts?id=eq." + URLEncoder.encode(id, "UTF-8"))
+    }
+
+    fun setDone(postId: String, name: String, wasDone: Boolean) {
+        val pid = URLEncoder.encode(postId, "UTF-8")
+        if (wasDone) {
+            call("DELETE", "/rest/v1/post_done?post_id=eq.$pid&uid=eq." +
+                URLEncoder.encode(uid ?: "", "UTF-8"))
+        } else {
+            call("POST", "/rest/v1/post_done", JSONObject().put("post_id", postId).put("name", name).toString())
+        }
+    }
+
+    fun setReaction(postId: String, emoji: String, wasThis: Boolean) {
+        val pid = URLEncoder.encode(postId, "UTF-8")
+        if (wasThis) {
+            call("DELETE", "/rest/v1/reactions?post_id=eq.$pid&uid=eq." +
+                URLEncoder.encode(uid ?: "", "UTF-8"))
+        } else {
+            call("POST", "/rest/v1/reactions",
+                JSONObject().put("post_id", postId).put("emoji", emoji).toString(),
+                "resolution=merge-duplicates")
+        }
+    }
+
+    fun comments(postId: String): List<Comment> {
+        val pid = URLEncoder.encode(postId, "UTF-8")
+        val arr = JSONArray(call("GET", "/rest/v1/comments?select=id,author,body,created_at" +
+            "&post_id=eq.$pid&order=created_at.asc&limit=50"))
+        val list = ArrayList<Comment>()
+        for (i in 0 until arr.length()) {
+            val c = arr.getJSONObject(i)
+            list.add(Comment(
+                c.optString("id"), c.optString("author"), c.optString("body"), c.optString("created_at")
+            ))
+        }
+        return list
+    }
+
+    fun addComment(postId: String, author: String, body: String) {
+        call("POST", "/rest/v1/comments",
+            JSONObject().put("post_id", postId).put("author", author).put("body", body).toString())
     }
 }
