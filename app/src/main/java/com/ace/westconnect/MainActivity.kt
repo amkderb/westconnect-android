@@ -248,6 +248,7 @@ fun App(
     val scope = rememberCoroutineScope()
 
     var member by remember { mutableStateOf<Member?>(null) }
+    var roles by remember { mutableStateOf<List<Role>>(emptyList()) }
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
     var board by remember { mutableStateOf("announcements") }
     var busy by remember { mutableStateOf(false) }
@@ -258,6 +259,7 @@ fun App(
     var useCode by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAdmin by remember { mutableStateOf(false) }
     var openComments by remember { mutableStateOf<Post?>(null) }
     var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var commentDraft by remember { mutableStateOf("") }
@@ -319,6 +321,7 @@ fun App(
                             } else if (row.banned) {
                                 note = "This account is banned"
                             } else {
+                                roles = withContext(Dispatchers.IO) { Wc.loadRoles() }
                                 member = row
                                 load(row, board)
                             }
@@ -366,6 +369,18 @@ fun App(
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
                     Text("Post", color = pal.txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (canManage(m, roles)) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(pal.accent.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                            .border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .clickable { showAdmin = true }
+                            .padding(horizontal = 11.dp, vertical = 9.dp)
+                    ) {
+                        Text("Admin", color = pal.accentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Box(
@@ -538,6 +553,7 @@ fun App(
             onClose = { showSettings = false },
             onSignOut = {
                 showSettings = false
+                showAdmin = false
                 openComments = null
                 showComposer = false
                 composerBusy = false
@@ -546,8 +562,28 @@ fun App(
                 board = "announcements"
                 secret = ""
                 note = null
+                roles = emptyList()
                 member = null
             }
+        )
+    }
+
+    if (showAdmin) {
+        AdminScreen(
+            pal = pal, scale = scale,
+            me = m, roles = roles,
+            onRoles = { fresh ->
+                roles = fresh
+                if (!canManage(m, fresh)) showAdmin = false
+            },
+            onSelfUpdate = { updated ->
+                val prev = member
+                member = updated
+                if (prev != null && updated.klass != prev.klass) load(updated, board)
+                if (!canManage(updated, roles)) showAdmin = false
+            },
+            onBoardRefresh = { refresh() },
+            onClose = { showAdmin = false }
         )
     }
 }
