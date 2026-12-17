@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
@@ -66,6 +67,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
@@ -344,7 +346,6 @@ onClick = { tag = t; tagMenu = false }
 }
 }
 }
-}
 Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -582,9 +583,10 @@ pal: WcPalette,
 name: String, onName: (String) -> Unit,
 secret: String, onSecret: (String) -> Unit,
 useCode: Boolean, onToggle: () -> Unit,
-busy: Boolean, note: String?, onGo: () -> Unit
+busy: Boolean, note: String?, onGo: () -> Unit,
+onSignUp: () -> Unit = {}
 ) {
-Column(modifier = Modifier.fillMaxSize()) {
+Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
 Row(
 modifier = Modifier.fillMaxWidth().padding(16.dp),
 verticalAlignment = Alignment.CenterVertically
@@ -674,6 +676,305 @@ Text(
 if (useCode) "Use password instead" else "Use passcode instead",
 color = pal.dim, fontSize = 12.5.sp
 )
+}
+Spacer(Modifier.height(4.dp))
+Box(
+modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { onSignUp() },
+contentAlignment = Alignment.Center
+) {
+Text("New here? Sign up", color = pal.accentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+}
+}
+Spacer(Modifier.height(16.dp))
+}
+}
+fun passwordMissing(pw: String): List<String> {
+    val out = ArrayList<String>()
+    if (pw.length < 8) out.add("8+ characters")
+    if (!pw.any { it.isLetter() }) out.add("a letter")
+    if (!pw.any { it.isDigit() }) out.add("a number")
+    if (!pw.any { !it.isLetterOrDigit() }) out.add("a symbol")
+    return out
+}
+fun passwordStrength(pw: String): Int {
+    if (pw.isEmpty()) return 0
+    var score = 0
+    if (pw.length >= 8) score++
+    if (pw.any { it.isLetter() }) score++
+    if (pw.any { it.isDigit() }) score++
+    if (pw.any { !it.isLetterOrDigit() }) score++
+    if (pw.length >= 12) score++
+    if (pw.any { it.isUpperCase() } && pw.any { it.isLowerCase() }) score++
+    return when {
+        score <= 2 -> 1
+        score <= 4 -> 2
+        else -> 3
+    }
+}
+@Composable
+fun SignUp(
+pal: WcPalette,
+name: String, onName: (String) -> Unit,
+klass: String, onClass: (String) -> Unit,
+password: String, onPassword: (String) -> Unit,
+passcode: String, onPasscode: (String) -> Unit,
+busy: Boolean, note: String?, onGo: () -> Unit,
+onBack: () -> Unit
+) {
+var classMenu by remember { mutableStateOf(false) }
+val missing = passwordMissing(password)
+val rulesOk = missing.isEmpty()
+val level = passwordStrength(password)
+val tone = when (level) {
+    1 -> pal.danger
+    2 -> Color(0xFFFFB02E)
+    else -> Color(0xFF3DDC97)
+}
+val levelLabel = when (level) {
+    1 -> "Weak"
+    2 -> "Fair"
+    3 -> "Strong"
+    else -> ""
+}
+Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+Row(
+modifier = Modifier.fillMaxWidth().padding(16.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Box(
+modifier = Modifier.size(38.dp).background(pal.grad, RoundedCornerShape(12.dp)),
+contentAlignment = Alignment.Center
+) {
+Text("W", color = pal.onAccent, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+}
+Spacer(Modifier.width(10.dp))
+Column {
+Text("WestConnect", color = pal.txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+Text("not signed in", color = pal.dim, fontSize = 11.5.sp)
+}
+}
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(horizontal = 16.dp)
+.background(pal.cardSolid, RoundedCornerShape(22.dp))
+.border(1.dp, pal.line, RoundedCornerShape(22.dp))
+.padding(18.dp)
+) {
+Box(
+modifier = Modifier.size(40.dp).background(pal.grad, RoundedCornerShape(14.dp)),
+contentAlignment = Alignment.Center
+) {
+Text("W", color = pal.onAccent, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+}
+Spacer(Modifier.height(12.dp))
+Text("Create your account", color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.height(4.dp))
+Text("Pick a class. An admin is told when you join.", color = pal.dim, fontSize = 12.5.sp)
+Spacer(Modifier.height(14.dp))
+Text("Name", color = pal.dim, fontSize = 11.5.sp)
+Spacer(Modifier.height(4.dp))
+OutlinedTextField(
+value = name,
+onValueChange = { onName(it.take(24)) },
+singleLine = true,
+placeholder = { Text("e.g. Ahmed", color = pal.dim) },
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(12.dp),
+colors = outlinedColors(pal)
+)
+Spacer(Modifier.height(12.dp))
+Text("Class", color = pal.dim, fontSize = 11.5.sp)
+Spacer(Modifier.height(4.dp))
+Box(modifier = Modifier.fillMaxWidth()) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp)
+.background(pal.fieldBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable(enabled = !busy) { classMenu = true }
+.padding(horizontal = 13.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(klass, color = pal.txt, fontSize = 15.sp, modifier = Modifier.weight(1f))
+Text("\u25BE", color = pal.dim, fontSize = 12.sp)
+}
+DropdownMenu(expanded = classMenu, onDismissRequest = { classMenu = false }) {
+CLASSES.forEach { c ->
+DropdownMenuItem(
+text = { Text(c) },
+onClick = { onClass(c); classMenu = false }
+)
+}
+}
+}
+Spacer(Modifier.height(12.dp))
+Text("Password", color = pal.dim, fontSize = 11.5.sp)
+Spacer(Modifier.height(4.dp))
+PasswordField(
+pal = pal,
+value = password,
+onValueChange = { v -> onPassword(v.take(64)) },
+placeholder = "at least 8 characters",
+keyboardType = KeyboardType.Password,
+modifier = Modifier.fillMaxWidth()
+)
+if (password.isNotEmpty()) {
+Spacer(Modifier.height(8.dp))
+Row(
+modifier = Modifier.fillMaxWidth(),
+verticalAlignment = Alignment.CenterVertically
+) {
+Row(
+modifier = Modifier.weight(1f),
+horizontalArrangement = Arrangement.spacedBy(4.dp)
+) {
+for (i in 1..3) {
+Box(
+modifier = Modifier
+.weight(1f)
+.height(5.dp)
+.background(if (i <= level) tone else pal.line, RoundedCornerShape(999.dp))
+)
+}
+}
+Spacer(Modifier.width(8.dp))
+Text(levelLabel, color = tone, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+}
+}
+if (!rulesOk) {
+Spacer(Modifier.height(6.dp))
+Text("Missing: " + missing.joinToString(", "), color = pal.dim, fontSize = 11.5.sp)
+}
+Spacer(Modifier.height(12.dp))
+Text("Passcode", color = pal.dim, fontSize = 11.5.sp)
+Spacer(Modifier.height(4.dp))
+OutlinedTextField(
+value = passcode,
+onValueChange = { v -> onPasscode(v.filter { it.isDigit() }.take(6)) },
+singleLine = true,
+placeholder = { Text("4 to 6 digits, for quick sign in", color = pal.dim) },
+keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(12.dp),
+colors = outlinedColors(pal)
+)
+if (note != null) {
+Spacer(Modifier.height(10.dp))
+Text(note, color = pal.danger, fontSize = 12.5.sp)
+}
+Spacer(Modifier.height(16.dp))
+Button(
+onClick = onGo,
+enabled = !busy && rulesOk,
+modifier = Modifier.fillMaxWidth().height(48.dp),
+shape = RoundedCornerShape(14.dp),
+colors = ButtonDefaults.buttonColors(
+containerColor = pal.accent,
+contentColor = pal.onAccent
+)
+) {
+if (busy) {
+if (pal.lessMotion) Box(modifier = Modifier.size(10.dp).background(pal.bg, CircleShape))
+else CircularProgressIndicator(color = pal.bg, strokeWidth = 2.dp)
+} else Text("Sign up", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+}
+Spacer(Modifier.height(10.dp))
+Box(
+modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { onBack() },
+contentAlignment = Alignment.Center
+) {
+Text("Already have an account? Sign in", color = pal.dim, fontSize = 12.5.sp)
+}
+}
+Spacer(Modifier.height(16.dp))
+}
+}
+@Composable
+fun RecoveryCard(
+pal: WcPalette,
+code: String,
+busy: Boolean,
+note: String?,
+onContinue: () -> Unit
+) {
+val clip = LocalClipboardManager.current
+var copied by remember(code) { mutableStateOf(false) }
+Column(
+modifier = Modifier
+.fillMaxSize()
+.verticalScroll(rememberScrollState())
+.padding(16.dp)
+) {
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.background(pal.cardSolid, RoundedCornerShape(22.dp))
+.border(1.dp, pal.line, RoundedCornerShape(22.dp))
+.padding(18.dp)
+) {
+Text("Your recovery code", color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.height(6.dp))
+Text(
+"Screenshot this. It is the only way back in if you forget your password, and it is shown once.",
+color = pal.dim, fontSize = 12.5.sp, lineHeight = 18.sp
+)
+Spacer(Modifier.height(14.dp))
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.background(pal.chipBg, RoundedCornerShape(14.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+.padding(horizontal = 12.dp, vertical = 18.dp),
+contentAlignment = Alignment.Center
+) {
+SelectionContainer {
+Text(
+code,
+color = pal.accentText,
+fontSize = 28.sp,
+fontFamily = FontFamily.Monospace,
+fontWeight = FontWeight.Bold,
+letterSpacing = 4.sp,
+textAlign = TextAlign.Center
+)
+}
+}
+Spacer(Modifier.height(12.dp))
+Button(
+onClick = {
+clip.setText(AnnotatedString(code))
+copied = true
+},
+modifier = Modifier.fillMaxWidth().height(46.dp),
+shape = RoundedCornerShape(14.dp),
+colors = ButtonDefaults.buttonColors(
+containerColor = pal.strongBg,
+contentColor = pal.txt
+)
+) {
+Text(if (copied) "Copied" else "Copy the code", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+}
+if (note != null) {
+Spacer(Modifier.height(10.dp))
+Text(note, color = pal.danger, fontSize = 12.5.sp)
+}
+Spacer(Modifier.height(10.dp))
+Button(
+onClick = onContinue,
+enabled = !busy,
+modifier = Modifier.fillMaxWidth().height(48.dp),
+shape = RoundedCornerShape(14.dp),
+colors = ButtonDefaults.buttonColors(
+containerColor = pal.accent,
+contentColor = pal.onAccent
+)
+) {
+if (busy) {
+if (pal.lessMotion) Box(modifier = Modifier.size(10.dp).background(pal.bg, CircleShape))
+else CircularProgressIndicator(color = pal.bg, strokeWidth = 2.dp)
+} else Text("Continue", fontWeight = FontWeight.Bold, fontSize = 15.sp)
 }
 }
 }
@@ -1491,7 +1792,6 @@ color = pal.accentText,
 fontSize = 13.5.sp,
 fontWeight = FontWeight.SemiBold
 )
-}
 }
 }
 }
