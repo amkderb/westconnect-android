@@ -296,6 +296,7 @@ onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).app
 }
 }
 }
+}
 fun initials(name: String): String {
 val parts = name.trim().split(" ").filter { it.isNotEmpty() }
 if (parts.isEmpty()) return "?"
@@ -1751,7 +1752,6 @@ claimBusy = false
 .padding(vertical = 12.dp),
 contentAlignment = Alignment.Center
 ) { Text(if (claimBusy) "Checking\u2026" else "Claim", color = pal.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-}
 }
 }
 }
