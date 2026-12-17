@@ -295,6 +295,7 @@ onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).app
 }
 }
 }
+}
 fun initials(name: String): String {
 val parts = name.trim().split(" ").filter { it.isNotEmpty() }
 if (parts.isEmpty()) return "?"
