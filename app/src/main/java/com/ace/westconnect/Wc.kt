@@ -95,7 +95,7 @@ fun canEditRoles(member: Member, roles: List<Role>): Boolean =
     isSuper(member) || hasPerm(member, roles, "edit_roles")
 
 object Wc {
-    const val VERSION = "1.4"
+    const val VERSION = "1.5"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
     private const val BUCKET = "files"
@@ -413,6 +413,13 @@ object Wc {
         call("DELETE", "/rest/v1/posts?id=eq." + URLEncoder.encode(id, "UTF-8"))
     }
 
+    fun setPinned(postId: String, pinned: Boolean) {
+        call(
+            "PATCH", "/rest/v1/posts?id=eq." + URLEncoder.encode(postId, "UTF-8"),
+            JSONObject().put("pinned", pinned).toString(), "return=minimal"
+        )
+    }
+
     fun setDone(postId: String, name: String, wasDone: Boolean) {
         val pid = URLEncoder.encode(postId, "UTF-8")
         if (wasDone) {
@@ -558,6 +565,14 @@ object Wc {
 
     fun setMemberName(uid: String, name: String) {
         updateMember(uid, JSONObject().put("name", name))
+    }
+
+    // Calls the set_my_name RPC (supabase-v19.sql). Returns ok, bad_name, not_signed_in or no_member.
+    fun setMyName(newName: String): String {
+        ensureSession()
+        val body = JSONObject().put("new_name", newName).toString()
+        val raw = call("POST", "/rest/v1/rpc/set_my_name", body).trim()
+        return raw.trim('"')
     }
 
     fun setMemberClass(uid: String, klass: String, resetRole: Boolean) {

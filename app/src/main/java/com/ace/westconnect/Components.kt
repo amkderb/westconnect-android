@@ -1,5 +1,6 @@
 package com.ace.westconnect
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -84,6 +85,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 val TAGS = listOf("homework", "quiz", "test", "trip", "match")
+data class TourCard(val title: String, val body: String)
 fun padded(n: Int): String = if (n < 10) "0" + n else "" + n
 class PickedFile(val name: String, val mime: String, val bytes: ByteArray)
 private fun readPicked(ctx: Context, uri: Uri): PickedFile? {
@@ -343,10 +345,10 @@ DropdownMenuItem(
 text = { Text(t) },
 onClick = { tag = t; tagMenu = false }
 )
-}
-}
-}
-}
+} // forEach tag
+} // tag menu
+} // tag box
+} // due and tag row
 Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -1096,15 +1098,17 @@ pal: WcPalette, scale: Float,
 p: Post, me: Member,
 onReact: (String) -> Unit, onDone: () -> Unit,
 onComments: () -> Unit, onDelete: () -> Unit,
-onVote: (Int) -> Unit
+onVote: (Int) -> Unit,
+canPin: Boolean = false, onPin: () -> Unit = {}
 ) {
 val ts = scale
+val ctx = LocalContext.current
 Column(
 modifier = Modifier
 .fillMaxWidth()
 .padding(vertical = 5.dp)
 .background(pal.cardSolid, RoundedCornerShape(18.dp))
-.border(1.dp, pal.line, RoundedCornerShape(18.dp))
+.border(1.dp, if (p.pinned) Color(0x73FFB02E) else pal.line, RoundedCornerShape(18.dp))
 .padding(14.dp)
 ) {
 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1116,6 +1120,19 @@ Text(initials(p.author), color = pal.onAccent,
 fontSize = (11f * ts).sp, fontWeight = FontWeight.Bold)
 }
 Spacer(Modifier.width(8.dp))
+if (p.pinned) {
+Text(
+"pinned",
+color = Color(0xFFFFB02E),
+fontSize = (9.5f * ts).sp,
+fontWeight = FontWeight.Bold,
+modifier = Modifier
+.background(Color(0x24FFB02E), RoundedCornerShape(999.dp))
+.border(1.dp, Color(0x59FFB02E), RoundedCornerShape(999.dp))
+.padding(horizontal = 6.dp, vertical = 2.dp)
+)
+Spacer(Modifier.width(6.dp))
+}
 Text(p.author, color = pal.txt, fontSize = (13f * ts).sp,
 fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.SemiBold,
 modifier = Modifier.weight(1f))
@@ -1205,6 +1222,24 @@ scale = ts
 )
 }
 Chip(pal = pal, text = "Comments", on = false, onClick = onComments, scale = ts)
+Chip(pal = pal, text = "Share", on = false, onClick = {
+try {
+val boardLabel = BOARDS.firstOrNull { it.first == p.board }?.second ?: p.board
+val send = Intent(Intent.ACTION_SEND)
+send.type = "text/plain"
+send.putExtra(Intent.EXTRA_SUBJECT, "WestConnect: " + p.author)
+send.putExtra(
+Intent.EXTRA_TEXT,
+p.body + "\n\n" + "by " + p.author + " \u00b7 " + boardLabel + " \u00b7 WestConnect"
+)
+ctx.startActivity(Intent.createChooser(send, "Share post"))
+} catch (e: Exception) {
+Toast.makeText(ctx, "Could not open the share sheet", Toast.LENGTH_SHORT).show()
+}
+}, scale = ts)
+if (canPin) {
+Chip(pal = pal, text = if (p.pinned) "Unpin" else "Pin", on = p.pinned, onClick = onPin, scale = ts)
+}
 if (p.uid == me.uid) {
 Chip(pal = pal, text = "Delete", on = false, onClick = onDelete, danger = true, scale = ts)
 }
@@ -1793,14 +1828,14 @@ color = pal.accentText,
 fontSize = 13.5.sp,
 fontWeight = FontWeight.SemiBold
 )
-}
-}
-}
-}
-}
-}
-}
-}
+} // add role box
+} // add role item
+} // edit roles if
+} // roles list
+} // roles tab
+} // tab switch
+} // admin column
+} // admin box
 val sel = selectedMember
 if (sel != null) {
 MemberActionSheet(
@@ -2528,6 +2563,94 @@ modifier = Modifier.fillMaxWidth()
 .padding(8.dp),
 contentAlignment = Alignment.Center
 ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+}
+}
+}
+
+@Composable
+fun TourOverlay(
+pal: WcPalette,
+cards: List<TourCard>,
+step: Int,
+onStep: (Int) -> Unit,
+onDone: () -> Unit
+) {
+if (cards.isEmpty() || step !in cards.indices) return
+val card = cards[step]
+BackHandler {
+if (step > 0) onStep(step - 1) else onDone()
+}
+Box(
+modifier = Modifier
+.fillMaxSize()
+.background(Color(0xCC000000))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) {},
+contentAlignment = Alignment.Center
+) {
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(horizontal = 20.dp)
+.background(pal.sheet, RoundedCornerShape(20.dp))
+.border(1.dp, pal.line, RoundedCornerShape(20.dp))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) {}
+.padding(18.dp)
+) {
+Row(verticalAlignment = Alignment.CenterVertically) {
+Text(
+(step + 1).toString() + " / " + cards.size,
+color = pal.dim,
+fontSize = 11.5.sp,
+fontWeight = FontWeight.SemiBold,
+modifier = Modifier.weight(1f)
+)
+Box(
+modifier = Modifier
+.clickable { onDone() }
+.padding(4.dp)
+) {
+Text("Skip", color = pal.dim, fontSize = 12.5.sp)
+}
+}
+Spacer(Modifier.height(10.dp))
+Text(card.title, color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.height(8.dp))
+Text(card.body, color = pal.txt, fontSize = 13.5.sp, lineHeight = 20.sp)
+Spacer(Modifier.height(18.dp))
+Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+if (step > 0) {
+Box(
+modifier = Modifier
+.weight(1f)
+.background(pal.strongBg, RoundedCornerShape(14.dp))
+.border(1.dp, pal.line, RoundedCornerShape(14.dp))
+.clickable { onStep(step - 1) }
+.padding(vertical = 12.dp),
+contentAlignment = Alignment.Center
+) { Text("Back", color = pal.txt, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold) }
+}
+Box(
+modifier = Modifier
+.weight(1f)
+.background(pal.accent, RoundedCornerShape(14.dp))
+.clickable { if (step == cards.lastIndex) onDone() else onStep(step + 1) }
+.padding(vertical = 12.dp),
+contentAlignment = Alignment.Center
+) {
+Text(
+if (step == cards.lastIndex) "Done" else "Next",
+color = pal.onAccent,
+fontSize = 13.5.sp,
+fontWeight = FontWeight.Bold
+)
+}
+}
 }
 }
 }
