@@ -1,5 +1,6 @@
 package com.ace.westconnect
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,17 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,9 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -55,15 +49,85 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val Bg = Color(0xFF080A10)
-val CardSolid = Color(0xFF101522)
-val Line = Color(0x17FFFFFF)
-val Txt = Color(0xFFEEF1F7)
-val Dim = Color(0xFF8B93A7)
-val Accent = Color(0xFF6F8CFF)
-val Accent2 = Color(0xFFB06FFF)
-val Grad = Brush.linearGradient(listOf(Accent, Accent2))
-val PageBg = Brush.verticalGradient(listOf(Color(0xFF0E1426), Bg, Bg))
+data class WcPalette(
+    val dark: Boolean,
+    val bg: Color,
+    val cardSolid: Color,
+    val line: Color,
+    val txt: Color,
+    val dim: Color,
+    val accent: Color,
+    val accent2: Color
+) {
+    val grad: Brush get() = Brush.linearGradient(listOf(accent, accent2))
+    val pageBg: Brush get() = Brush.verticalGradient(
+        listOf(if (dark) Color(0xFF0E1426) else bg, bg, bg)
+    )
+    val sheet: Color get() = if (dark) Color(0xFF0D111A) else Color(0xFFFFFFFF)
+    val chipBg: Color get() = if (dark) Color(0x0DFFFFFF) else Color(0x0D0E1426)
+    val strongBg: Color get() = if (dark) Color(0x0FFFFFFF) else Color(0x0D0E1426)
+    val fieldBg: Color get() = if (dark) Color(0x0DFFFFFF) else Color(0xFFEAEEF7)
+    val accentText: Color get() = if (dark) Color(0xFFDCE4FF) else shade(accent, 0.38f)
+    val danger: Color get() = if (dark) Color(0xFFFF5D6C) else Color(0xFFD63348)
+    val dangerText: Color get() = if (dark) Color(0xFFFF8A96) else Color(0xFFC62A3D)
+    val onAccent: Color get() = Color(0xFF08101F)
+}
+
+fun shade(c: Color, factor: Float): Color = Color(
+    red = c.red * (1f - factor),
+    green = c.green * (1f - factor),
+    blue = c.blue * (1f - factor),
+    alpha = c.alpha
+)
+
+val ACCENTS = listOf(
+    "blue" to Color(0xFF6F8CFF),
+    "purple" to Color(0xFFB06FFF),
+    "green" to Color(0xFF2FBF71),
+    "orange" to Color(0xFFFF8A3D),
+    "rose" to Color(0xFFFF5C8A)
+)
+
+fun accentPair(key: String): Pair<Color, Color> = when (key) {
+    "purple" -> Color(0xFFB06FFF) to Color(0xFF6F8CFF)
+    "green" -> Color(0xFF2FBF71) to Color(0xFF39C7D6)
+    "orange" -> Color(0xFFFF8A3D) to Color(0xFFFFB02E)
+    "rose" -> Color(0xFFFF5C8A) to Color(0xFFB06FFF)
+    else -> Color(0xFF6F8CFF) to Color(0xFFB06FFF)
+}
+
+fun paletteFor(theme: String, accentKey: String): WcPalette {
+    val pair = accentPair(accentKey)
+    return if (theme == "light") {
+        WcPalette(
+            dark = false,
+            bg = Color(0xFFF4F6FB),
+            cardSolid = Color(0xFFFFFFFF),
+            line = Color(0x1A000000),
+            txt = Color(0xFF0E1426),
+            dim = Color(0xFF5A6377),
+            accent = pair.first,
+            accent2 = pair.second
+        )
+    } else {
+        WcPalette(
+            dark = true,
+            bg = Color(0xFF080A10),
+            cardSolid = Color(0xFF101522),
+            line = Color(0x17FFFFFF),
+            txt = Color(0xFFEEF1F7),
+            dim = Color(0xFF8B93A7),
+            accent = pair.first,
+            accent2 = pair.second
+        )
+    }
+}
+
+fun textScaleFor(size: String): Float = when (size) {
+    "small" -> 0.88f
+    "large" -> 1.18f
+    else -> 1f
+}
 
 val BOARDS = listOf(
     "announcements" to "Announcements",
@@ -78,12 +142,32 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Accent, background = Bg, surface = CardSolid, onSurface = Txt
+            val ctx = LocalContext.current
+            val prefs = remember { ctx.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE) }
+            var theme by remember { mutableStateOf(prefs.getString("theme", "dark") ?: "dark") }
+            var accent by remember { mutableStateOf(prefs.getString("accent", "blue") ?: "blue") }
+            var textSize by remember { mutableStateOf(prefs.getString("text_size", "normal") ?: "normal") }
+            val pal = remember(theme, accent) { paletteFor(theme, accent) }
+            val scale = remember(textSize) { textScaleFor(textSize) }
+            val scheme = if (pal.dark) {
+                darkColorScheme(
+                    primary = pal.accent, background = pal.bg, surface = pal.cardSolid, onSurface = pal.txt
                 )
-            ) {
-                Box(modifier = Modifier.fillMaxSize().background(PageBg)) { App() }
+            } else {
+                lightColorScheme(
+                    primary = pal.accent, background = pal.bg, surface = pal.cardSolid, onSurface = pal.txt
+                )
+            }
+            MaterialTheme(colorScheme = scheme) {
+                Box(modifier = Modifier.fillMaxSize().background(pal.pageBg)) {
+                    App(
+                        pal = pal, scale = scale,
+                        theme = theme, accent = accent, textSize = textSize,
+                        onTheme = { theme = it; prefs.edit().putString("theme", it).apply() },
+                        onAccent = { accent = it; prefs.edit().putString("accent", it).apply() },
+                        onTextSize = { textSize = it; prefs.edit().putString("text_size", it).apply() }
+                    )
+                }
             }
         }
     }
@@ -123,7 +207,11 @@ fun whenText(iso: String): String {
 }
 
 @Composable
-fun App() {
+fun App(
+    pal: WcPalette, scale: Float,
+    theme: String, accent: String, textSize: String,
+    onTheme: (String) -> Unit, onAccent: (String) -> Unit, onTextSize: (String) -> Unit
+) {
     val scope = rememberCoroutineScope()
 
     var member by remember { mutableStateOf<Member?>(null) }
@@ -136,6 +224,7 @@ fun App() {
     var secret by remember { mutableStateOf("") }
     var useCode by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var openComments by remember { mutableStateOf<Post?>(null) }
     var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var commentDraft by remember { mutableStateOf("") }
@@ -170,6 +259,7 @@ fun App() {
     val m = member
     if (m == null) {
         SignIn(
+            pal = pal,
             name = name, onName = { name = it },
             secret = secret, onSecret = { secret = it },
             useCode = useCode, onToggle = { useCode = !useCode },
@@ -216,24 +306,35 @@ fun App() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = Modifier.size(38.dp).background(Grad, RoundedCornerShape(12.dp)),
+                    modifier = Modifier.size(38.dp).background(pal.grad, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text("W", color = pal.onAccent, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("WestConnect", color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(m.name + " \u00b7 " + m.klass, color = Dim, fontSize = 11.5.sp)
+                    Text("WestConnect", color = pal.txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(m.name + " \u00b7 " + m.klass, color = pal.dim, fontSize = 11.5.sp)
                 }
                 Box(
                     modifier = Modifier
-                        .background(Color(0x0FFFFFFF), RoundedCornerShape(14.dp))
-                        .border(1.dp, Line, RoundedCornerShape(14.dp))
+                        .background(pal.strongBg, RoundedCornerShape(14.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(14.dp))
                         .clickable { showComposer = true }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
-                    Text("Post", color = Txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Post", color = pal.txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(pal.strongBg, RoundedCornerShape(12.dp))
+                        .border(1.dp, pal.line, RoundedCornerShape(12.dp))
+                        .clickable { showSettings = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("\u2699", color = pal.txt, fontSize = 16.sp)
                 }
             }
 
@@ -249,28 +350,28 @@ fun App() {
                     Box(
                         modifier = Modifier
                             .background(
-                                if (on) Accent.copy(alpha = 0.20f) else Color(0x0DFFFFFF),
+                                if (on) pal.accent.copy(alpha = 0.20f) else pal.chipBg,
                                 RoundedCornerShape(999.dp)
                             )
                             .border(
                                 1.dp,
-                                if (on) Accent.copy(alpha = 0.55f) else Line,
+                                if (on) pal.accent.copy(alpha = 0.55f) else pal.line,
                                 RoundedCornerShape(999.dp)
                             )
                             .clickable { board = id; load(m, id) }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Text(label, color = if (on) Color(0xFFDCE4FF) else Dim,
+                        Text(label, color = if (on) pal.accentText else pal.dim,
                             fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
 
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).padding(top = 12.dp)
-                .background(Line))
+                .background(pal.line))
 
             note?.let {
-                Text(it, color = Color(0xFFFF5D6C), fontSize = 12.sp,
+                Text(it, color = pal.danger, fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
@@ -281,6 +382,7 @@ fun App() {
         ) {
             items(posts) { p ->
                 PostCard(
+                    pal = pal, scale = scale,
                     p = p, me = m,
                     onReact = { emoji -> act { Wc.setReaction(p.id, emoji, p.myReaction == emoji) } },
                     onDone = { act { Wc.setDone(p.id, m.name, p.myDone) } },
@@ -305,7 +407,7 @@ fun App() {
                         modifier = Modifier.fillMaxWidth().padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Nothing on this board yet.", color = Dim, fontSize = 13.sp)
+                        Text("Nothing on this board yet.", color = pal.dim, fontSize = 13.sp)
                     }
                 }
             }
@@ -315,6 +417,7 @@ fun App() {
     val cm = openComments
     if (cm != null) {
         CommentsSheet(
+            pal = pal, scale = scale,
             post = cm, comments = comments, draft = commentDraft,
             onDraft = { commentDraft = it.take(300) },
             onClose = { openComments = null },
@@ -337,6 +440,7 @@ fun App() {
 
     if (showComposer) {
         Composer(
+            pal = pal,
             klass = m.klass,
             onClose = { showComposer = false },
             onSend = { text, tag, dueDate, dueTime, poll ->
@@ -345,6 +449,25 @@ fun App() {
                     showComposer = false
                     act { Wc.post(m, target, text, tag, dueDate, dueTime, poll) }
                 }
+            }
+        )
+    }
+
+    if (showSettings) {
+        SettingsSheet(
+            pal = pal,
+            theme = theme, accent = accent, textSize = textSize,
+            onTheme = onTheme, onAccent = onAccent, onTextSize = onTextSize,
+            onClose = { showSettings = false },
+            onSignOut = {
+                showSettings = false
+                openComments = null
+                showComposer = false
+                posts = emptyList()
+                board = "announcements"
+                secret = ""
+                note = null
+                member = null
             }
         )
     }

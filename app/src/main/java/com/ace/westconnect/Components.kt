@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -54,6 +55,7 @@ fun padded(n: Int): String = if (n < 10) "0" + n else "" + n
 
 @Composable
 fun Composer(
+    pal: WcPalette,
     klass: String,
     onClose: () -> Unit,
     onSend: (String, String?, String?, String?, List<String>) -> Unit
@@ -72,31 +74,31 @@ fun Composer(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .heightIn(max = 620.dp)
-                .background(Color(0xFF0D111A), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .border(1.dp, Line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp)
         ) {
-            Text("Post to " + klass, color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Post to " + klass, color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it.take(500) },
-                placeholder = { Text("Homework, a match, something lost\u2026", color = Dim) },
+                placeholder = { Text("Homework, a match, something lost\u2026", color = pal.dim) },
                 modifier = Modifier.fillMaxWidth().height(110.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = outlinedColors()
+                colors = outlinedColors(pal)
             )
 
             Spacer(Modifier.height(10.dp))
-            Text("Tag", color = Dim, fontSize = 11.5.sp)
+            Text("Tag", color = pal.dim, fontSize = 11.5.sp)
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 TAGS.forEach { t ->
-                    Chip(text = t, on = tag == t, onClick = { tag = if (tag == t) null else t })
+                    Chip(pal = pal, text = t, on = tag == t, onClick = { tag = if (tag == t) null else t })
                 }
             }
 
@@ -106,6 +108,7 @@ fun Composer(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Chip(
+                    pal = pal,
                     text = if (dueDate == null) "No due date"
                     else "Due " + dueDate + (if (dueTime != null) " " + dueTime else ""),
                     on = dueDate != null,
@@ -129,9 +132,9 @@ fun Composer(
                     }
                 )
                 if (dueDate != null) {
-                    Chip(text = "Clear date", on = false, onClick = { dueDate = null; dueTime = null })
+                    Chip(pal = pal, text = "Clear date", on = false, onClick = { dueDate = null; dueTime = null })
                 }
-                Chip(text = if (pollOn) "Poll on" else "Add a poll", on = pollOn, onClick = { pollOn = !pollOn })
+                Chip(pal = pal, text = if (pollOn) "Poll on" else "Add a poll", on = pollOn, onClick = { pollOn = !pollOn })
             }
 
             if (pollOn) {
@@ -140,11 +143,11 @@ fun Composer(
                     OutlinedTextField(
                         value = pollFields[i],
                         onValueChange = { pollFields[i] = it.take(60) },
-                        placeholder = { Text("option " + (i + 1) + if (i > 1) " (optional)" else "", color = Dim) },
+                        placeholder = { Text("option " + (i + 1) + if (i > 1) " (optional)" else "", color = pal.dim) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = outlinedColors()
+                        colors = outlinedColors(pal)
                     )
                 }
             }
@@ -158,20 +161,21 @@ fun Composer(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent, contentColor = Color(0xFF08101F)
+                    containerColor = pal.accent, contentColor = pal.onAccent
                 )
             ) { Text("Post", fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(6.dp))
             Box(
                 modifier = Modifier.fillMaxWidth().clickable { onClose() }.padding(8.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("Cancel", color = Dim, fontSize = 13.sp) }
+            ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
         }
     }
 }
 
 @Composable
 fun SignIn(
+    pal: WcPalette,
     name: String, onName: (String) -> Unit,
     secret: String, onSecret: (String) -> Unit,
     useCode: Boolean, onToggle: () -> Unit,
@@ -183,15 +187,15 @@ fun SignIn(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(38.dp).background(Grad, RoundedCornerShape(12.dp)),
+                modifier = Modifier.size(38.dp).background(pal.grad, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                Text("W", color = pal.onAccent, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
             }
             Spacer(Modifier.width(10.dp))
             Column {
-                Text("WestConnect", color = Txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("not signed in", color = Dim, fontSize = 11.5.sp)
+                Text("WestConnect", color = pal.txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("not signed in", color = pal.dim, fontSize = 11.5.sp)
             }
         }
 
@@ -199,53 +203,53 @@ fun SignIn(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .background(CardSolid, RoundedCornerShape(22.dp))
-                .border(1.dp, Line, RoundedCornerShape(22.dp))
+                .background(pal.cardSolid, RoundedCornerShape(22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(22.dp))
                 .padding(18.dp)
         ) {
             Box(
-                modifier = Modifier.size(40.dp).background(Grad, RoundedCornerShape(14.dp)),
+                modifier = Modifier.size(40.dp).background(pal.grad, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("W", color = Color(0xFF08101F), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Text("W", color = pal.onAccent, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
             }
             Spacer(Modifier.height(12.dp))
-            Text("Sign in to WestConnect", color = Txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Sign in to WestConnect", color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(
                 if (useCode) "Enter your name and passcode." else "Enter your name and password.",
-                color = Dim, fontSize = 12.5.sp
+                color = pal.dim, fontSize = 12.5.sp
             )
             Spacer(Modifier.height(14.dp))
 
-            Text("Name", color = Dim, fontSize = 11.5.sp)
+            Text("Name", color = pal.dim, fontSize = 11.5.sp)
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(
                 value = name, onValueChange = onName, singleLine = true,
-                placeholder = { Text("e.g. Ahmed", color = Dim) },
+                placeholder = { Text("e.g. Ahmed", color = pal.dim) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = outlinedColors()
+                colors = outlinedColors(pal)
             )
 
             Spacer(Modifier.height(12.dp))
-            Text(if (useCode) "Passcode" else "Password", color = Dim, fontSize = 11.5.sp)
+            Text(if (useCode) "Passcode" else "Password", color = pal.dim, fontSize = 11.5.sp)
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(
                 value = secret, onValueChange = onSecret, singleLine = true,
-                placeholder = { Text(if (useCode) "4 digits" else "your password", color = Dim) },
+                placeholder = { Text(if (useCode) "4 digits" else "your password", color = pal.dim) },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = if (useCode) KeyboardType.Number else KeyboardType.Password
                 ),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = outlinedColors()
+                colors = outlinedColors(pal)
             )
 
             if (note != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(note, color = Color(0xFFFF5D6C), fontSize = 12.5.sp)
+                Text(note, color = pal.danger, fontSize = 12.5.sp)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -255,11 +259,11 @@ fun SignIn(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent,
-                    contentColor = Color(0xFF08101F)
+                    containerColor = pal.accent,
+                    contentColor = pal.onAccent
                 )
             ) {
-                if (busy) CircularProgressIndicator(color = Bg, strokeWidth = 2.dp)
+                if (busy) CircularProgressIndicator(color = pal.bg, strokeWidth = 2.dp)
                 else Text("Sign in", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Spacer(Modifier.height(10.dp))
@@ -269,7 +273,7 @@ fun SignIn(
             ) {
                 Text(
                     if (useCode) "Use password instead" else "Use passcode instead",
-                    color = Dim, fontSize = 12.5.sp
+                    color = pal.dim, fontSize = 12.5.sp
                 )
             }
         }
@@ -277,29 +281,31 @@ fun SignIn(
 }
 
 @Composable
-fun outlinedColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Accent,
-    unfocusedBorderColor = Line,
-    focusedTextColor = Txt,
-    unfocusedTextColor = Txt,
-    focusedContainerColor = Color(0x0DFFFFFF),
-    unfocusedContainerColor = Color(0x0DFFFFFF),
-    cursorColor = Accent
+fun outlinedColors(pal: WcPalette) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = pal.accent,
+    unfocusedBorderColor = pal.line,
+    focusedTextColor = pal.txt,
+    unfocusedTextColor = pal.txt,
+    focusedContainerColor = pal.fieldBg,
+    unfocusedContainerColor = pal.fieldBg,
+    cursorColor = pal.accent
 )
 
 @Composable
 fun PostCard(
+    pal: WcPalette, scale: Float,
     p: Post, me: Member,
     onReact: (String) -> Unit, onDone: () -> Unit,
     onComments: () -> Unit, onDelete: () -> Unit,
     onVote: (Int) -> Unit
 ) {
+    val ts = scale
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp)
-            .background(CardSolid, RoundedCornerShape(18.dp))
-            .border(1.dp, Line, RoundedCornerShape(18.dp))
+            .background(pal.cardSolid, RoundedCornerShape(18.dp))
+            .border(1.dp, pal.line, RoundedCornerShape(18.dp))
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -307,24 +313,24 @@ fun PostCard(
                 modifier = Modifier.size(28.dp).background(avatarBrush(p.author), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(initials(p.author), color = Color(0xFF08101F),
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(initials(p.author), color = pal.onAccent,
+                    fontSize = (11f * ts).sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(8.dp))
-            Text(p.author, color = Txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            Text(p.author, color = pal.txt, fontSize = (13f * ts).sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
-            Text(whenText(p.created), color = Dim, fontSize = 11.sp)
+            Text(whenText(p.created), color = pal.dim, fontSize = (11f * ts).sp)
         }
 
         Spacer(Modifier.height(9.dp))
-        Text(p.body, color = Txt, fontSize = 15.sp, lineHeight = 21.sp)
+        Text(p.body, color = pal.txt, fontSize = (15f * ts).sp, lineHeight = (21f * ts).sp)
 
         val bits = ArrayList<String>()
         p.tag?.let { bits.add(it) }
         p.due?.let { bits.add("due " + it + (if (p.dueTime != null) " " + p.dueTime else "")) }
         if (bits.isNotEmpty()) {
             Spacer(Modifier.height(9.dp))
-            Text(bits.joinToString(" \u00b7 "), color = Dim, fontSize = 11.5.sp)
+            Text(bits.joinToString(" \u00b7 "), color = pal.dim, fontSize = (11.5f * ts).sp)
         }
 
         if (p.poll.isNotEmpty()) {
@@ -339,22 +345,22 @@ fun PostCard(
                         .fillMaxWidth()
                         .padding(vertical = 3.dp)
                         .background(
-                            Accent.copy(alpha = if (mine) 0.22f else 0.08f),
+                            pal.accent.copy(alpha = if (mine) 0.22f else 0.08f),
                             RoundedCornerShape(12.dp)
                         )
                         .border(
                             1.dp,
-                            if (mine) Accent.copy(alpha = 0.7f) else Line,
+                            if (mine) pal.accent.copy(alpha = 0.7f) else pal.line,
                             RoundedCornerShape(12.dp)
                         )
                         .clickable { onVote(i) }
                         .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
-                    Text(label + "  " + n + " (" + pct + "%)", color = Txt, fontSize = 12.5.sp)
+                    Text(label + "  " + n + " (" + pct + "%)", color = pal.txt, fontSize = (12.5f * ts).sp)
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(if (total == 1) "1 vote" else total.toString() + " votes", color = Dim, fontSize = 11.sp)
+            Text(if (total == 1) "1 vote" else total.toString() + " votes", color = pal.dim, fontSize = (11f * ts).sp)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -367,38 +373,46 @@ fun PostCard(
             Wc.EMOJIS.forEach { e ->
                 val n = p.counts[e] ?: 0
                 Chip(
+                    pal = pal,
                     text = e + if (n > 0) " " + n else "",
                     on = p.myReaction == e,
-                    onClick = { onReact(e) }
+                    onClick = { onReact(e) },
+                    scale = ts
                 )
             }
-            Chip(text = "Comments", on = false, onClick = onComments)
+            Chip(pal = pal, text = "Comments", on = false, onClick = onComments, scale = ts)
             if (p.uid == me.uid) {
-                Chip(text = "Delete", on = false, onClick = onDelete, danger = true)
+                Chip(pal = pal, text = "Delete", on = false, onClick = onDelete, danger = true, scale = ts)
             }
         }
 
         Spacer(Modifier.height(8.dp))
         Chip(
+            pal = pal,
             text = if (p.myDone) "I did it \u2713" else "I did it",
             on = p.myDone,
-            onClick = onDone
+            onClick = onDone,
+            scale = ts
         )
         if (p.doneNames.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            Text("did it: " + p.doneNames.joinToString(", "), color = Dim, fontSize = 11.sp)
+            Text("did it: " + p.doneNames.joinToString(", "), color = pal.dim, fontSize = (11f * ts).sp)
         }
     }
 }
 
 @Composable
-fun Chip(text: String, on: Boolean, onClick: () -> Unit, danger: Boolean = false) {
-    val border = if (on) Accent.copy(alpha = 0.6f) else Line
-    val bg = if (on) Accent.copy(alpha = 0.2f) else Color(0x0DFFFFFF)
+fun Chip(
+    pal: WcPalette,
+    text: String, on: Boolean, onClick: () -> Unit,
+    danger: Boolean = false, scale: Float = 1f
+) {
+    val border = if (on) pal.accent.copy(alpha = 0.6f) else pal.line
+    val bg = if (on) pal.accent.copy(alpha = 0.2f) else pal.chipBg
     val fg = when {
-        danger -> Color(0xFFFF8A96)
-        on -> Color(0xFFDCE4FF)
-        else -> Dim
+        danger -> pal.dangerText
+        on -> pal.accentText
+        else -> pal.dim
     }
     Box(
         modifier = Modifier
@@ -407,46 +421,48 @@ fun Chip(text: String, on: Boolean, onClick: () -> Unit, danger: Boolean = false
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        Text(text, color = fg, fontSize = 12.sp)
+        Text(text, color = fg, fontSize = (12f * scale).sp)
     }
 }
 
 @Composable
 fun CommentsSheet(
+    pal: WcPalette, scale: Float,
     post: Post, comments: List<Comment>, draft: String,
     onDraft: (String) -> Unit, onClose: () -> Unit, onSend: () -> Unit
 ) {
+    val ts = scale
     Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(460.dp)
-                .background(Color(0xFF0D111A), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .border(1.dp, Line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Comments", color = Txt, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                Text("Comments", color = pal.txt, fontSize = (16f * ts).sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier.clickable { onClose() }.padding(6.dp)
-                ) { Text("Close", color = Dim, fontSize = 12.5.sp) }
+                ) { Text("Close", color = pal.dim, fontSize = (12.5f * ts).sp) }
             }
             Spacer(Modifier.height(6.dp))
-            Text(post.author + ": " + post.body, color = Dim, fontSize = 11.5.sp, maxLines = 2)
+            Text(post.author + ": " + post.body, color = pal.dim, fontSize = (11.5f * ts).sp, maxLines = 2)
 
             Spacer(Modifier.height(8.dp))
 
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(comments) { c ->
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Text(c.author, color = Txt, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(c.body, color = Txt, fontSize = 13.5.sp)
+                        Text(c.author, color = pal.txt, fontSize = (12f * ts).sp, fontWeight = FontWeight.SemiBold)
+                        Text(c.body, color = pal.txt, fontSize = (13.5f * ts).sp)
                     }
                 }
                 if (comments.isEmpty()) {
-                    item { Text("No comments yet.", color = Dim, fontSize = 12.sp) }
+                    item { Text("No comments yet.", color = pal.dim, fontSize = (12f * ts).sp) }
                 }
             }
 
@@ -455,19 +471,109 @@ fun CommentsSheet(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = onDraft,
-                    placeholder = { Text("Write a comment", color = Dim) },
+                    placeholder = { Text("Write a comment", color = pal.dim, fontSize = (13.5f * ts).sp) },
+                    textStyle = TextStyle(color = pal.txt, fontSize = (13.5f * ts).sp),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
-                    colors = outlinedColors()
+                    colors = outlinedColors(pal)
                 )
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = onSend,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Accent, contentColor = Color(0xFF08101F)
+                        containerColor = pal.accent, contentColor = pal.onAccent
                     )
-                ) { Text("Send", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Send", fontSize = (13f * ts).sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsSheet(
+    pal: WcPalette,
+    theme: String, accent: String, textSize: String,
+    onTheme: (String) -> Unit, onAccent: (String) -> Unit, onTextSize: (String) -> Unit,
+    onClose: () -> Unit, onSignOut: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000))) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Settings", color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier.clickable { onClose() }.padding(6.dp)
+                ) { Text("Close", color = pal.dim, fontSize = 12.5.sp) }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text("Theme", color = pal.dim, fontSize = 11.5.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip(pal = pal, text = "Dark", on = theme != "light", onClick = { onTheme("dark") })
+                Chip(pal = pal, text = "Light", on = theme == "light", onClick = { onTheme("light") })
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text("Accent colour", color = pal.dim, fontSize = 11.5.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ACCENTS.forEach { pair ->
+                    val key = pair.first
+                    val color = pair.second
+                    val selected = (if (accent.isEmpty()) "blue" else accent) == key
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(color, CircleShape)
+                            .border(
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) pal.txt else pal.line,
+                                CircleShape
+                            )
+                            .clickable { onAccent(key) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Text("\u2713", color = pal.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text("Text size", color = pal.dim, fontSize = 11.5.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("small" to "Small", "normal" to "Normal", "large" to "Large").forEach { pair ->
+                    val key = pair.first
+                    val label = pair.second
+                    val selected = (if (textSize.isEmpty()) "normal" else textSize) == key
+                    Chip(pal = pal, text = label, on = selected, onClick = { onTextSize(key) })
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(pal.danger.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .border(1.dp, pal.danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .clickable { onSignOut() }
+                    .padding(vertical = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Sign out", color = pal.dangerText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
