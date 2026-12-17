@@ -1800,6 +1800,7 @@ fontWeight = FontWeight.SemiBold
 }
 }
 }
+}
 val sel = selectedMember
 if (sel != null) {
 MemberActionSheet(
