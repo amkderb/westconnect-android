@@ -275,7 +275,6 @@ onClick = { tag = t; tagMenu = false }
 )
 }
 }
-}
 Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -449,6 +448,7 @@ dueTime = padded(timeH) + ":" + padded(timeM)
 showTime = false
 }
 )
+}
 }
 }
 }
@@ -1272,7 +1272,6 @@ color = pal.accentText,
 fontSize = 13.5.sp,
 fontWeight = FontWeight.SemiBold
 )
-}
 }
 }
 }
