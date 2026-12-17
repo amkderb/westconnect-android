@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -295,7 +296,6 @@ onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).app
 }
 }
 }
-}
 fun initials(name: String): String {
 val parts = name.trim().split(" ").filter { it.isNotEmpty() }
 if (parts.isEmpty()) return "?"
@@ -397,11 +397,19 @@ secret = secret, onSecret = { secret = it },
 useCode = useCode, onToggle = { useCode = !useCode },
 busy = busy, note = note,
 onGo = {
+val cleanName = name.trim()
+if (cleanName.isEmpty()) {
+note = "Enter your name"
+} else if (secret.isEmpty()) {
+note = if (useCode) "Enter your passcode" else "Enter your password"
+} else if (useCode && !Regex("^\\d{4,6}$").matches(secret)) {
+note = "Passcode, 4 to 6 digits"
+} else {
 scope.launch {
 busy = true
 note = null
 try {
-val res = withContext(Dispatchers.IO) { Wc.login(name.trim(), secret, useCode) }
+val res = withContext(Dispatchers.IO) { Wc.login(cleanName, secret, useCode) }
 if (res == "ok" || res == "moved") {
 val row = withContext(Dispatchers.IO) { Wc.me(Wc.uid ?: "") }
 if (row == null) {
@@ -417,7 +425,7 @@ load(row, board)
 note = when (res) {
 "wrong_password" -> "Wrong password"
 "wrong_code" -> "Wrong passcode"
-"no_member" -> "No account called " + name.trim()
+"no_member" -> "No account called " + cleanName
 "banned" -> "This account is banned"
 else -> "Could not sign in: $res"
 }
@@ -426,6 +434,7 @@ else -> "Could not sign in: $res"
 note = "Could not reach the board: " + e.message
 }
 busy = false
+}
 }
 }
 )
@@ -1028,6 +1037,10 @@ var editStage by remember { mutableStateOf<String?>(null) }
 var nameDraft by remember(member.name) { mutableStateOf(member.name) }
 var profileBusy by remember { mutableStateOf(false) }
 var profileError by remember { mutableStateOf<String?>(null) }
+var showClaim by remember { mutableStateOf(false) }
+var claimCode by remember { mutableStateOf("") }
+var claimBusy by remember { mutableStateOf(false) }
+var claimError by remember { mutableStateOf<String?>(null) }
 val canManageMembers = isSuper(member) || canEditRoles(member, roles)
 val accentColor = customAccent?.let { Color(it) } ?: accentPair(accent).first
 var accR by remember(accentColor) { mutableStateOf((accentColor.red * 255f).roundToInt().coerceIn(0, 255)) }
@@ -1038,7 +1051,11 @@ var bgR by remember(darkBgColor) { mutableStateOf((darkBgColor.red * 255f).round
 var bgG by remember(darkBgColor) { mutableStateOf((darkBgColor.green * 255f).roundToInt().coerceIn(0, 255)) }
 var bgB by remember(darkBgColor) { mutableStateOf((darkBgColor.blue * 255f).roundToInt().coerceIn(0, 255)) }
 BackHandler {
-if (editStage != null && !profileBusy) {
+if (showClaim && !claimBusy) {
+showClaim = false
+claimError = null
+claimCode = ""
+} else if (editStage != null && !profileBusy) {
 editStage = null
 profileError = null
 } else if (!profileBusy) {
@@ -1555,6 +1572,21 @@ color = pal.dim,
 fontSize = 12.5.sp,
 lineHeight = 18.sp
 )
+if (member.role != "admin") {
+Spacer(Modifier.height(12.dp))
+ActionWideButton(pal, "Claim admin", enabled = !profileBusy && !claimBusy) {
+claimError = null
+claimCode = ""
+showClaim = true
+}
+Spacer(Modifier.height(6.dp))
+Text(
+"Have an admin code? Type it to make this phone an admin.",
+color = pal.dim,
+fontSize = 11.5.sp,
+lineHeight = 16.sp
+)
+}
 Spacer(Modifier.height(18.dp))
 SignOutBox(pal, onSignOut)
 Spacer(Modifier.height(12.dp))
@@ -1614,6 +1646,111 @@ profileError = null
 .padding(8.dp),
 contentAlignment = Alignment.Center
 ) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
+}
+}
+}
+}
+}
+if (showClaim) {
+Box(
+modifier = Modifier
+.fillMaxSize()
+.background(Color(0x99000000))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) { if (!claimBusy) { showClaim = false; claimError = null; claimCode = "" } },
+contentAlignment = Alignment.Center
+) {
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(horizontal = 24.dp)
+.background(pal.sheet, RoundedCornerShape(20.dp))
+.border(1.dp, pal.line, RoundedCornerShape(20.dp))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) {}
+.padding(18.dp)
+) {
+Text("Claim admin", color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.height(4.dp))
+Text(
+"Type the admin code to make this phone an admin.",
+color = pal.dim,
+fontSize = 12.sp
+)
+Spacer(Modifier.height(12.dp))
+OutlinedTextField(
+value = claimCode,
+onValueChange = { claimCode = it.take(64); claimError = null },
+singleLine = true,
+placeholder = { Text("Admin code", color = pal.dim) },
+visualTransformation = PasswordVisualTransformation(),
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(12.dp),
+colors = outlinedColors(pal)
+)
+val ce = claimError
+if (ce != null) {
+Spacer(Modifier.height(8.dp))
+Text(ce, color = pal.danger, fontSize = 12.5.sp)
+}
+Spacer(Modifier.height(14.dp))
+Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+Box(
+modifier = Modifier
+.weight(1f)
+.background(pal.strongBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable(enabled = !claimBusy) {
+showClaim = false
+claimError = null
+claimCode = ""
+}
+.padding(vertical = 12.dp),
+contentAlignment = Alignment.Center
+) { Text("Cancel", color = pal.txt, fontSize = 13.sp) }
+Box(
+modifier = Modifier
+.weight(1f)
+.background(pal.accent, RoundedCornerShape(12.dp))
+.clickable(enabled = !claimBusy) {
+val code = claimCode.trim()
+if (code.isEmpty()) {
+claimError = "Type the code first"
+} else if (!claimBusy) {
+claimBusy = true
+claimError = null
+scope.launch {
+try {
+val res = withContext(Dispatchers.IO) { Wc.claimAdmin(code) }
+if (res == "ok") {
+claimBusy = false
+showClaim = false
+claimCode = ""
+onMemberUpdate(member.copy(role = "admin"))
+Toast.makeText(ctx, "You are an admin now", Toast.LENGTH_SHORT).show()
+} else {
+claimError = when (res) {
+"wrong_code" -> "Wrong code"
+"no_member" -> "No member account on this phone"
+"not_signed_in" -> "Sign in first"
+else -> "Could not claim: $res"
+}
+claimBusy = false
+}
+} catch (e: Exception) {
+claimError = "Could not check the code: " + e.message
+claimBusy = false
+}
+}
+}
+}
+.padding(vertical = 12.dp),
+contentAlignment = Alignment.Center
+) { Text(if (claimBusy) "Checking\u2026" else "Claim", color = pal.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
 }
 }
 }
