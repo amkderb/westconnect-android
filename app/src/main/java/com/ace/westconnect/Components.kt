@@ -1839,7 +1839,6 @@ fontWeight = FontWeight.SemiBold
 val sel = selectedMember
 if (sel != null) {
 MemberActionSheet(
-cal = 1,
 pal = pal,
 scale = scale,
 me = me,
