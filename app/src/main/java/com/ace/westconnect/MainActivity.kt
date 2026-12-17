@@ -1621,6 +1621,7 @@ contentAlignment = Alignment.Center
 }
 }
 }
+}
 @Composable
 fun RoleDetailSheet(
 pal: WcPalette,
