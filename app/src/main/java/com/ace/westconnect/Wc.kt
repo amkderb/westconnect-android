@@ -8,7 +8,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 
-data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean)
+data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean, val uid: String)
 
 data class Comment(val id: String, val author: String, val body: String, val created: String)
 
@@ -83,7 +83,7 @@ object Wc {
         return Member(
             id = m.getString("id"), name = m.getString("name"),
             klass = m.optString("class", ""), role = m.optString("role", "member"),
-            banned = m.optBoolean("banned", false)
+            banned = m.optBoolean("banned", false), uid = uid
         )
     }
 
