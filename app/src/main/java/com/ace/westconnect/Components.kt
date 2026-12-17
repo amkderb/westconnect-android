@@ -572,7 +572,6 @@ showTime = false
 }
 }
 }
-}
 @Composable
 fun SignIn(
 pal: WcPalette,
