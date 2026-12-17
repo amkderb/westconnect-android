@@ -14,9 +14,10 @@ data class Comment(val id: String, val author: String, val body: String, val cre
 
 data class Post(
     val id: String, val board: String, val body: String, val author: String,
-    val uid: String, val pinned: Boolean, val created: String, val due: String?, val tag: String?,
+    val uid: String, val pinned: Boolean, val created: String, val due: String?, val dueTime: String?, val tag: String?,
     val doneNames: List<String>, val myDone: Boolean,
-    val counts: Map<String, Int>, val myReaction: String?
+    val counts: Map<String, Int>, val myReaction: String?,
+    val poll: List<String>, val votes: Map<Int, Int>, val myVote: Int?
 )
 
 object Wc {
@@ -90,8 +91,8 @@ object Wc {
     fun posts(klass: String, board: String?): List<Post> {
         val enc = URLEncoder.encode("eq.$klass", "UTF-8")
         val meId = uid ?: ""
-        var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,tag," +
-            "reactions(uid,emoji),post_done(name,uid)" +
+        var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,due_time,tag," +
+            "reactions(uid,emoji),post_done(name,uid),poll_options,post_votes(uid,choice)" +
             "&class=$enc&order=created_at.desc&limit=60"
         if (board == "due") {
             path += "&due_date=not.is.null"
@@ -126,6 +127,23 @@ object Wc {
                 }
             }
 
+            val poll = ArrayList<String>()
+            val po = p.optJSONArray("poll_options")
+            if (po != null) {
+                for (j in 0 until po.length()) poll.add(po.optString(j, ""))
+            }
+            val votes = HashMap<Int, Int>()
+            var myVote: Int? = null
+            val pv = p.optJSONArray("post_votes")
+            if (pv != null) {
+                for (j in 0 until pv.length()) {
+                    val o = pv.getJSONObject(j)
+                    val c = o.optInt("choice", 0)
+                    votes[c] = (votes[c] ?: 0) + 1
+                    if (meId.isNotEmpty() && o.optString("uid", "") == meId) myVote = c
+                }
+            }
+
             list.add(
                 Post(
                     id = p.getString("id"),
@@ -136,22 +154,45 @@ object Wc {
                     pinned = p.optBoolean("pinned", false),
                     created = p.optString("created_at", ""),
                     due = if (p.isNull("due_date")) null else p.optString("due_date"),
+                    dueTime = if (p.isNull("due_time")) null else p.optString("due_time"),
                     tag = if (p.isNull("tag")) null else p.optString("tag"),
                     doneNames = done, myDone = mine,
-                    counts = counts, myReaction = mineEmoji
+                    counts = counts, myReaction = mineEmoji,
+                    poll = poll, votes = votes, myVote = myVote
                 )
             )
         }
         return list
     }
 
-    fun post(member: Member, board: String, body: String) {
+    fun post(
+        member: Member, board: String, body: String,
+        tag: String?, dueDate: String?, dueTime: String?, poll: List<String>
+    ) {
         val row = JSONObject()
             .put("board", board)
             .put("body", body)
             .put("author", member.name)
             .put("class", member.klass)
+        if (tag != null) row.put("tag", tag)
+        if (dueDate != null) {
+            row.put("due_date", dueDate)
+            if (dueTime != null) row.put("due_time", dueTime)
+        }
+        if (poll.isNotEmpty()) row.put("poll_options", JSONArray(poll))
         call("POST", "/rest/v1/posts", row.toString())
+    }
+
+    fun vote(postId: String, choice: Int, wasThis: Boolean) {
+        val pid = URLEncoder.encode(postId, "UTF-8")
+        if (wasThis) {
+            call("DELETE", "/rest/v1/post_votes?post_id=eq.$pid&uid=eq." +
+                URLEncoder.encode(uid ?: "", "UTF-8"))
+        } else {
+            call("POST", "/rest/v1/post_votes",
+                JSONObject().put("post_id", postId).put("choice", choice).toString(),
+                "resolution=merge-duplicates")
+        }
     }
 
     fun deletePost(id: String) {
