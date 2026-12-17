@@ -19,11 +19,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Keep the same signing key between builds
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: wc-debug-keystore-v2
+      - name: Put the signing key in place
+        run: base64 -d signing-key.b64 > westconnect.p12
 
       - uses: gradle/actions/setup-gradle@v3
         with:
