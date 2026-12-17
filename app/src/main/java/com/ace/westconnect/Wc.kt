@@ -153,6 +153,13 @@ object Wc {
         return raw.trim('"')
     }
 
+    fun claimAdmin(code: String): String {
+        ensureSession()
+        val body = JSONObject().put("code", code).toString()
+        val raw = call("POST", "/rest/v1/rpc/claim_admin", body).trim()
+        return raw.trim('"')
+    }
+
     fun me(uid: String): Member? {
         val q = URLEncoder.encode("eq.$uid", "UTF-8")
         val arr = JSONArray(call("GET", "/rest/v1/members?select=id,name,class,role,banned&uid=$q&limit=1"))
