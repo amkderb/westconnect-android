@@ -346,6 +346,7 @@ onClick = { tag = t; tagMenu = false }
 }
 }
 }
+}
 Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth(),
