@@ -15,8 +15,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import android.Manifest
 import android.content.Context
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -219,9 +222,12 @@ if (firstResume) firstResume = false else resumeTick++
 }
 override fun onCreate(savedInstanceState: Bundle?) {
 super.onCreate(savedInstanceState)
+Wc.attach(applicationContext)
 setContent {
 val ctx = LocalContext.current
 val prefs = remember { ctx.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE) }
+val configuration = LocalConfiguration.current
+val systemDark = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 var theme by remember { mutableStateOf(prefs.getString("theme", "dark") ?: "dark") }
 var accent by remember { mutableStateOf(prefs.getString("accent", "blue") ?: "blue") }
 var textSize by remember { mutableStateOf(prefs.getString("text_size", "normal") ?: "normal") }
@@ -235,9 +241,14 @@ var typeface by remember { mutableStateOf(prefs.getString("typeface", "sans") ?:
 var underlineLinks by remember { mutableStateOf(prefs.getBoolean("underline_links", false)) }
 var flatBackground by remember { mutableStateOf(prefs.getBoolean("flat_background", false)) }
 var lessMotion by remember { mutableStateOf(prefs.getBoolean("less_motion", false)) }
-val pal = remember(theme, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion) {
+val useDark = when (theme) {
+"light" -> false
+"system" -> systemDark
+else -> true
+}
+val pal = remember(useDark, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion) {
 paletteFor(
-theme, accent, highContrast,
+if (useDark) "dark" else "light", accent, highContrast,
 customAccent = customAccent,
 customBg = customBg,
 typeface = typeface,
@@ -381,6 +392,8 @@ var savedFetched by remember { mutableStateOf<List<Post>>(emptyList()) }
 var newIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 var boardDots by remember { mutableStateOf<Set<String>>(emptySet()) }
 var dueReminders by remember { mutableStateOf(prefs.getBoolean("due_reminders", true)) }
+var newPostAlerts by remember { mutableStateOf(NewPostAlerts.isEnabled(appCtx)) }
+var offlineNote by remember { mutableStateOf<String?>(null) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
 }
@@ -400,11 +413,21 @@ fun maybeShowTour() {
 if (!prefs.getBoolean("tour_seen", false)) tourStep = 0
 }
 fun load(m: Member, b: String) {
+val cacheKey = "posts_cache_" + m.klass + "_" + b
+val cacheTimeKey = "posts_cache_time_" + m.klass + "_" + b
 scope.launch {
 try {
 val loaded = withContext(Dispatchers.IO) { Wc.posts(m.klass, b) }
 posts = loaded
 note = null
+offlineNote = null
+try {
+prefs.edit()
+.putString(cacheKey, Wc.postsToJson(loaded))
+.putLong(cacheTimeKey, System.currentTimeMillis())
+.apply()
+} catch (ce: Exception) {
+}
 val markerKey = "seen_board_" + b
 val old = prefs.getString(markerKey, null)
 val newest = loaded.map { it.created }.filter { it.isNotEmpty() }.maxOrNull()
@@ -430,13 +453,33 @@ if (DueReminders.isEnabled(appCtx)) {
 withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, loaded) }
 }
 } catch (e: Exception) {
+val cachedRaw = try { prefs.getString(cacheKey, null) } catch (ce: Exception) { null }
+val cached = if (cachedRaw != null) Wc.postsFromJson(cachedRaw) else emptyList()
+if (cached.isNotEmpty()) {
+posts = cached
+newIds = emptySet()
+val savedAt = try { prefs.getLong(cacheTimeKey, 0L) } catch (ce: Exception) { 0L }
+val stamp = if (savedAt > 0L) SimpleDateFormat("d MMM, HH:mm", Locale.UK).format(Date(savedAt)) else ""
+offlineNote = if (stamp.isEmpty()) "Offline - last saved earlier" else "Offline - last saved " + stamp
+note = null
+} else {
+offlineNote = null
 note = "Could not load: " + e.message
+}
 }
 }
 }
 fun refresh() {
 val who = member ?: return
 load(who, board)
+}
+LaunchedEffect(member?.uid, member?.klass, member?.name) {
+val who = member
+if (who != null) {
+prefs.edit().putString("member_class", who.klass).putString("member_name", who.name).apply()
+Wc.persistSession(appCtx)
+NewPostAlerts.onSignedIn(appCtx)
+}
 }
 LaunchedEffect(resumeTick) {
 if (resumeTick > 0 && refreshOnResume) {
@@ -767,6 +810,10 @@ note?.let {
 Text(it, color = pal.danger, fontSize = 12.sp,
 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
+offlineNote?.let {
+Text(it, color = pal.dim, fontSize = 11.5.sp,
+modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+}
 }
 val needle = query.trim().lowercase()
 val basePosts = if (savedOnly) {
@@ -960,6 +1007,12 @@ withContext(Dispatchers.IO) { DueReminders.cancelAll(appCtx) }
 }
 }
 },
+newPostAlerts = newPostAlerts,
+onNewPostAlerts = { on ->
+newPostAlerts = on
+NewPostAlerts.setEnabled(appCtx, on)
+if (on) askNotifOnce()
+},
 onShowTour = {
 showSettings = false
 prefs.edit().putBoolean("tour_seen", false).apply()
@@ -968,6 +1021,16 @@ tourStep = 0
 onClose = { showSettings = false },
 onSignOut = {
 showSettings = false
+NewPostAlerts.cancel(appCtx)
+Wc.clearSession(appCtx)
+prefs.edit().remove("member_class").remove("member_name").apply()
+val cacheKeys = prefs.all.keys.filter { it.startsWith("posts_cache_") }
+if (cacheKeys.isNotEmpty()) {
+val ed = prefs.edit()
+for (k in cacheKeys) ed.remove(k)
+ed.apply()
+}
+offlineNote = null
 showAdmin = false
 openComments = null
 showComposer = false
@@ -1025,7 +1088,7 @@ TourCard(
 ),
 TourCard(
 "Reactions and replies",
-"Tap an emoji to react, Comments to read and reply, I did it to tick off homework, Share to send a post to another app."
+"Tap an emoji to react, Comments to read and reply, I did it to tick off homework (I'm in on Announcements), Share to send a post to another app."
 ),
 TourCard(
 "Admin",
@@ -1390,6 +1453,8 @@ onUnderlineLinks: (Boolean) -> Unit, onFlatBackground: (Boolean) -> Unit, onLess
 onMemberUpdate: (Member) -> Unit,
 dueReminders: Boolean,
 onDueReminders: (Boolean) -> Unit,
+newPostAlerts: Boolean,
+onNewPostAlerts: (Boolean) -> Unit,
 onShowTour: () -> Unit,
 onClose: () -> Unit, onSignOut: () -> Unit
 ) {
@@ -1726,9 +1791,13 @@ SignOutBox(pal, onSignOut)
 Column {
 Text("Theme", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(6.dp))
-Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-Chip(pal = pal, text = "Dark", on = theme != "light", onClick = { onTheme("dark") })
+Row(
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+horizontalArrangement = Arrangement.spacedBy(6.dp)
+) {
+Chip(pal = pal, text = "Dark", on = theme != "light" && theme != "system", onClick = { onTheme("dark") })
 Chip(pal = pal, text = "Light", on = theme == "light", onClick = { onTheme("light") })
+Chip(pal = pal, text = "Follow the phone", on = theme == "system", onClick = { onTheme("system") })
 }
 Spacer(Modifier.height(16.dp))
 Text("Accent colour", color = pal.dim, fontSize = 11.5.sp)
@@ -1883,6 +1952,13 @@ title = "Remind me about due work",
 checked = dueReminders,
 onChange = onDueReminders,
 subtitle = "Notify me 1 hour before and at the due time"
+)
+ToggleRow(
+pal = pal,
+title = "Tell me when something new lands",
+checked = newPostAlerts,
+onChange = onNewPostAlerts,
+subtitle = "Check about every 30 minutes while signed in"
 )
 Spacer(Modifier.height(16.dp))
 Text("Signed-in account", color = pal.dim, fontSize = 11.5.sp)

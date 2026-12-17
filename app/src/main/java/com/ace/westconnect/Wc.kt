@@ -1,5 +1,6 @@
 package com.ace.westconnect
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import org.json.JSONArray
@@ -95,15 +96,97 @@ fun canEditRoles(member: Member, roles: List<Role>): Boolean =
     isSuper(member) || hasPerm(member, roles, "edit_roles")
 
 object Wc {
-    const val VERSION = "1.6"
+    const val VERSION = "1.7"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
     private const val BUCKET = "files"
     private const val MAX_FILE = 5 * 1024 * 1024
+    private const val SESSION_PREFS = "westconnect_prefs"
+    private const val KEY_TOKEN = "wc_access_token"
+    private const val KEY_REFRESH = "wc_refresh_token"
+    private const val KEY_UID = "wc_uid"
     val EMOJIS = listOf("\uD83D\uDC4D", "\uD83D\uDE02", "\u2764\uFE0F", "\uD83D\uDE2E")
 
     var token: String? = null
     var uid: String? = null
+    var refreshToken: String? = null
+    @Volatile private var appContext: Context? = null
+
+    fun attach(ctx: Context) {
+        appContext = ctx.applicationContext
+    }
+
+    fun persistSession(ctx: Context) {
+        try {
+            val ed = ctx.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE).edit()
+            val t = token
+            val r = refreshToken
+            val u = uid
+            if (!t.isNullOrEmpty()) ed.putString(KEY_TOKEN, t) else ed.remove(KEY_TOKEN)
+            if (!r.isNullOrEmpty()) ed.putString(KEY_REFRESH, r) else ed.remove(KEY_REFRESH)
+            if (!u.isNullOrEmpty()) ed.putString(KEY_UID, u) else ed.remove(KEY_UID)
+            ed.apply()
+        } catch (e: Exception) {
+        }
+    }
+
+    fun restoreSession(ctx: Context): Boolean {
+        return try {
+            val p = ctx.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+            val t = p.getString(KEY_TOKEN, null)
+            val u = p.getString(KEY_UID, null)
+            val r = p.getString(KEY_REFRESH, null)
+            if (!t.isNullOrEmpty()) {
+                token = t
+                if (!u.isNullOrEmpty()) uid = u
+                if (!r.isNullOrEmpty()) refreshToken = r
+                true
+            } else false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun refreshSession(ctx: Context): Boolean {
+        val rt = refreshToken ?: return false
+        return try {
+            val conn = URL(BASE + "/auth/v1/token?grant_type=refresh_token").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15000
+            conn.readTimeout = 20000
+            conn.doOutput = true
+            conn.setRequestProperty("apikey", KEY)
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(JSONObject().put("refresh_token", rt).toString().toByteArray()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+            if (code !in 200..299) return false
+            val json = JSONObject(text)
+            val t = json.optString("access_token")
+            if (t.isEmpty()) return false
+            token = t
+            val newRt = json.optString("refresh_token")
+            if (newRt.isNotEmpty()) refreshToken = newRt
+            val u = json.optJSONObject("user")?.optString("id")
+            if (!u.isNullOrEmpty()) uid = u
+            persistSession(ctx)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun clearSession(ctx: Context) {
+        token = null
+        uid = null
+        refreshToken = null
+        try {
+            ctx.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_TOKEN).remove(KEY_REFRESH).remove(KEY_UID).apply()
+        } catch (e: Exception) {
+        }
+    }
 
     fun sha(text: String): String {
         val d = MessageDigest.getInstance("SHA-256").digest(("wc1|" + text).toByteArray())
@@ -142,6 +225,11 @@ object Wc {
         token = t
         uid = json.optJSONObject("user")?.optString("id")
             ?: json.optJSONObject("session")?.optJSONObject("user")?.optString("id")
+        val r = json.optString("refresh_token").ifEmpty {
+            json.optJSONObject("session")?.optString("refresh_token") ?: ""
+        }
+        if (r.isNotEmpty()) refreshToken = r
+        appContext?.let { c -> persistSession(c) }
     }
 
     fun login(name: String, secret: String, useCode: Boolean): String {
@@ -303,6 +391,97 @@ object Wc {
             )
         }
         return list
+    }
+
+    fun postsToJson(list: List<Post>): String {
+        val arr = JSONArray()
+        for (p in list) {
+            val o = JSONObject()
+            o.put("id", p.id)
+            o.put("board", p.board)
+            o.put("body", p.body)
+            o.put("author", p.author)
+            o.put("uid", p.uid)
+            o.put("pinned", p.pinned)
+            o.put("created_at", p.created)
+            o.put("due_date", p.due ?: JSONObject.NULL)
+            o.put("due_time", p.dueTime ?: JSONObject.NULL)
+            o.put("tag", p.tag ?: JSONObject.NULL)
+            o.put("file_url", p.fileUrl ?: JSONObject.NULL)
+            o.put("file_name", p.fileName ?: JSONObject.NULL)
+            o.put("poll_options", JSONArray(p.poll))
+            o.put("doneNames", JSONArray(p.doneNames))
+            o.put("myDone", p.myDone)
+            val c = JSONObject()
+            p.counts.forEach { (k, v) -> c.put(k, v) }
+            o.put("counts", c)
+            o.put("myReaction", p.myReaction ?: JSONObject.NULL)
+            val v = JSONObject()
+            p.votes.forEach { (k, n) -> v.put(k.toString(), n) }
+            o.put("votes", v)
+            o.put("myVote", p.myVote ?: JSONObject.NULL)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    fun postsFromJson(raw: String): List<Post> {
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<Post>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val done = ArrayList<String>()
+                val da = o.optJSONArray("doneNames")
+                if (da != null) for (j in 0 until da.length()) done.add(da.optString(j, ""))
+                val counts = HashMap<String, Int>()
+                val cj = o.optJSONObject("counts")
+                if (cj != null) {
+                    val keys = cj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        counts[k] = cj.optInt(k, 0)
+                    }
+                }
+                val poll = ArrayList<String>()
+                val pa = o.optJSONArray("poll_options")
+                if (pa != null) for (j in 0 until pa.length()) poll.add(pa.optString(j, ""))
+                val votes = HashMap<Int, Int>()
+                val vj = o.optJSONObject("votes")
+                if (vj != null) {
+                    val keys = vj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val choice = k.toIntOrNull()
+                        if (choice != null) votes[choice] = vj.optInt(k, 0)
+                    }
+                }
+                list.add(Post(
+                    id = o.optString("id", ""),
+                    board = o.optString("board", "general"),
+                    body = o.optString("body", ""),
+                    author = o.optString("author", ""),
+                    uid = o.optString("uid", ""),
+                    pinned = o.optBoolean("pinned", false),
+                    created = o.optString("created_at", ""),
+                    due = if (o.isNull("due_date")) null else o.optString("due_date").ifEmpty { null },
+                    dueTime = if (o.isNull("due_time")) null else o.optString("due_time").ifEmpty { null },
+                    tag = if (o.isNull("tag")) null else o.optString("tag").ifEmpty { null },
+                    doneNames = done,
+                    myDone = o.optBoolean("myDone", false),
+                    counts = counts,
+                    myReaction = if (o.isNull("myReaction")) null else o.optString("myReaction").ifEmpty { null },
+                    poll = poll,
+                    votes = votes,
+                    myVote = if (o.isNull("myVote")) null else o.optInt("myVote", 0),
+                    fileUrl = if (o.isNull("file_url")) null else o.optString("file_url").ifEmpty { null },
+                    fileName = if (o.isNull("file_name")) null else o.optString("file_name").ifEmpty { null }
+                ))
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     fun post(
