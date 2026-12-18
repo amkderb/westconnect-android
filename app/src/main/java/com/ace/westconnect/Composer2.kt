@@ -337,6 +337,11 @@ text = "\u22EF",
 on = pollOn || picked != null,
 onClick = { showMore = true }
 )
+VoiceNoteButton(pal = pal, scale = 1f) { vf ->
+pollOn = false
+attachNote = null
+picked = vf
+}
 val filledPoll = pollFields.count { it.trim().isNotEmpty() }
 val pk = picked
 if (pollOn) {
