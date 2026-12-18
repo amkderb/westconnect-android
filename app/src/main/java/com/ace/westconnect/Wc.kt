@@ -287,22 +287,52 @@ object Wc {
         return raw.trim('"')
     }
 
+    private fun dayOrNull(m: JSONObject): String? {
+        return try {
+            if (m.isNull("birthday")) null else m.optString("birthday", "").trim().ifEmpty { null }
+        } catch (ex: Exception) {
+            null
+        }
+    }
+
+    private fun parseArray(raw: String): JSONArray {
+        val t = raw.trim()
+        if (!t.startsWith("[")) return JSONArray()
+        return try {
+            JSONArray(t)
+        } catch (ex: Exception) {
+            JSONArray()
+        }
+    }
+
+    // Reads the member row with select=* so a missing birthday column cannot 400 the query.
+    // Falls back to the plain column list if select=* is refused, and never throws.
     fun me(uid: String): Member? {
         val q = URLEncoder.encode("eq.$uid", "UTF-8")
-        val base = "/rest/v1/members?select=id,name,class,role,banned"
-        val arr = try {
-            JSONArray(call("GET", base + ",birthday&uid=$q&limit=1"))
+        val raw = try {
+            call("GET", "/rest/v1/members?select=*&uid=$q&limit=1")
         } catch (ex: Exception) {
-            JSONArray(call("GET", base + "&uid=$q&limit=1"))
+            try {
+                call("GET", "/rest/v1/members?select=id,name,class,role,banned&uid=$q&limit=1")
+            } catch (ex2: Exception) {
+                return null
+            }
         }
-        if (arr.length() == 0) return null
-        val m = arr.getJSONObject(0)
-        val bday = if (m.isNull("birthday")) null else m.optString("birthday", "").ifEmpty { null }
-        return Member(
-            id = m.getString("id"), name = m.getString("name"),
-            klass = m.optString("class", ""), role = m.optString("role", "member"),
-            banned = m.optBoolean("banned", false), uid = uid, birthday = bday
-        )
+        return try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return null
+            val m = arr.optJSONObject(0) ?: return null
+            val id = m.optString("id", "")
+            if (id.isEmpty()) return null
+            Member(
+                id = id, name = m.optString("name", ""),
+                klass = m.optString("class", ""),
+                role = m.optString("role", "member").ifEmpty { "member" },
+                banned = m.optBoolean("banned", false), uid = uid, birthday = dayOrNull(m)
+            )
+        } catch (ex: Exception) {
+            null
+        }
     }
 
     fun posts(klass: String, board: String?): List<Post> {
@@ -334,14 +364,16 @@ object Wc {
         val arr = JSONArray(raw)
         val list = ArrayList<Post>()
         for (i in 0 until arr.length()) {
-            val p = arr.getJSONObject(i)
+            val p = arr.optJSONObject(i) ?: continue
+            val postId = p.optString("id", "")
+            if (postId.isEmpty()) continue
 
             val done = ArrayList<String>()
             var mine = false
             val pd = p.optJSONArray("post_done")
             if (pd != null) {
                 for (j in 0 until pd.length()) {
-                    val o = pd.getJSONObject(j)
+                    val o = pd.optJSONObject(j) ?: continue
                     done.add(o.optString("name", ""))
                     if (meId.isNotEmpty() && o.optString("uid", "") == meId) mine = true
                 }
@@ -352,7 +384,7 @@ object Wc {
             val rx = p.optJSONArray("reactions")
             if (rx != null) {
                 for (j in 0 until rx.length()) {
-                    val o = rx.getJSONObject(j)
+                    val o = rx.optJSONObject(j) ?: continue
                     val e = o.optString("emoji", "")
                     counts[e] = (counts[e] ?: 0) + 1
                     if (meId.isNotEmpty() && o.optString("uid", "") == meId) mineEmoji = e
@@ -369,7 +401,7 @@ object Wc {
             val pv = p.optJSONArray("post_votes")
             if (pv != null) {
                 for (j in 0 until pv.length()) {
-                    val o = pv.getJSONObject(j)
+                    val o = pv.optJSONObject(j) ?: continue
                     val c = o.optInt("choice", 0)
                     votes[c] = (votes[c] ?: 0) + 1
                     if (meId.isNotEmpty() && o.optString("uid", "") == meId) myVote = c
@@ -378,7 +410,7 @@ object Wc {
 
             list.add(
                 Post(
-                    id = p.getString("id"),
+                    id = postId,
                     board = p.optString("board", "general"),
                     body = p.optString("body", ""),
                     author = p.optString("author", ""),
@@ -637,34 +669,45 @@ object Wc {
     }
 
     fun reactionNames(postId: String, emoji: String): List<String> {
-        val pid = URLEncoder.encode(postId, "UTF-8")
-        val em = URLEncoder.encode(emoji, "UTF-8")
-        val arr = JSONArray(call("GET", "/rest/v1/reactions?select=uid&post_id=eq.$pid&emoji=eq.$em"))
-        val uids = ArrayList<String>()
-        for (i in 0 until arr.length()) {
-            val u = arr.getJSONObject(i).optString("uid", "")
-            if (u.isNotEmpty() && !uids.contains(u)) uids.add(u)
+        return try {
+            val pid = URLEncoder.encode(postId, "UTF-8")
+            val em = URLEncoder.encode(emoji, "UTF-8")
+            val arr = parseArray(call("GET", "/rest/v1/reactions?select=uid&post_id=eq.$pid&emoji=eq.$em"))
+            val uids = ArrayList<String>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val u = o.optString("uid", "")
+                if (u.isNotEmpty() && !uids.contains(u)) uids.add(u)
+            }
+            if (uids.isEmpty()) return emptyList()
+            val filter = "in." + e("(" + uids.joinToString(",") + ")")
+            val marr = parseArray(call("GET", "/rest/v1/members?select=name,uid&uid=$filter"))
+            val names = ArrayList<String>()
+            for (i in 0 until marr.length()) {
+                val o = marr.optJSONObject(i) ?: continue
+                val n = o.optString("name", "")
+                if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+            }
+            names
+        } catch (ex: Exception) {
+            emptyList()
         }
-        if (uids.isEmpty()) return emptyList()
-        val filter = "in." + e("(" + uids.joinToString(",") + ")")
-        val marr = JSONArray(call("GET", "/rest/v1/members?select=name,uid&uid=$filter"))
-        val names = ArrayList<String>()
-        for (i in 0 until marr.length()) {
-            val n = marr.getJSONObject(i).optString("name", "")
-            if (n.isNotEmpty() && !names.contains(n)) names.add(n)
-        }
-        return names
     }
 
     fun doneNames(postId: String): List<String> {
-        val pid = URLEncoder.encode(postId, "UTF-8")
-        val arr = JSONArray(call("GET", "/rest/v1/post_done?select=name&post_id=eq.$pid"))
-        val names = ArrayList<String>()
-        for (i in 0 until arr.length()) {
-            val n = arr.getJSONObject(i).optString("name", "")
-            if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+        return try {
+            val pid = URLEncoder.encode(postId, "UTF-8")
+            val arr = parseArray(call("GET", "/rest/v1/post_done?select=name&post_id=eq.$pid"))
+            val names = ArrayList<String>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val n = o.optString("name", "")
+                if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+            }
+            names
+        } catch (ex: Exception) {
+            emptyList()
         }
-        return names
     }
 
     fun setPinned(postId: String, pinned: Boolean) {
@@ -758,25 +801,31 @@ object Wc {
     }
 
     fun adminMembers(): List<Member> {
-        val base = "/rest/v1/members?select=id,name,class,role,banned,approved,ban_reason,uid,created_at"
-        val arr = try {
-            JSONArray(call("GET", base + ",birthday&order=created_at"))
+        val raw = try {
+            call("GET", "/rest/v1/members?select=*&order=created_at")
         } catch (ex: Exception) {
-            JSONArray(call("GET", base + "&order=created_at"))
+            try {
+                call("GET", "/rest/v1/members?select=id,name,class,role,banned,approved,ban_reason,uid,created_at&order=created_at")
+            } catch (ex2: Exception) {
+                return emptyList()
+            }
         }
         val list = ArrayList<Member>()
-        for (i in 0 until arr.length()) {
-            val m = arr.getJSONObject(i)
-            val bday = if (m.isNull("birthday")) null else m.optString("birthday", "").ifEmpty { null }
-            list.add(Member(
-                id = m.optString("id", ""),
-                name = m.optString("name", ""),
-                klass = m.optString("class", ""),
-                role = m.optString("role", "member"),
-                banned = m.optBoolean("banned", false),
-                uid = m.optString("uid", ""),
-                birthday = bday
-            ))
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                list.add(Member(
+                    id = m.optString("id", ""),
+                    name = m.optString("name", ""),
+                    klass = m.optString("class", ""),
+                    role = m.optString("role", "member").ifEmpty { "member" },
+                    banned = m.optBoolean("banned", false),
+                    uid = m.optString("uid", ""),
+                    birthday = dayOrNull(m)
+                ))
+            }
+        } catch (ex: Exception) {
         }
         return list
     }
