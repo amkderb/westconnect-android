@@ -1655,6 +1655,7 @@ LaunchedEffect(tab) {
 if (tab == "People" && members.isEmpty()) loadMembersNow()
 if (tab == "Reports" && reports.isEmpty()) loadReportsNow()
 if (tab == "Roles" && roles.isEmpty()) loadRolesNow()
+if (tab == "Subjects" && members.isEmpty()) loadMembersNow()
 }
 BackHandler { onClose() }
 Box(
@@ -1703,7 +1704,7 @@ modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
 .padding(horizontal = 12.dp),
 horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
-listOf("People", "Reports", "Roles").forEach { name ->
+listOf("People", "Reports", "Roles", "Subjects").forEach { name ->
 Chip(pal = pal, text = name, on = tab == name, onClick = { note = null; tab = name })
 }
 }
@@ -1828,6 +1829,9 @@ onClick = { dismissReport(rep) }
 }
 }
 }
+}
+"Subjects" -> {
+AdminSubjectsTab(pal = pal, scale = scale, members = members)
 }
 else -> {
 LazyColumn(

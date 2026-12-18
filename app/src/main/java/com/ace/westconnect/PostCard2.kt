@@ -134,21 +134,7 @@ Text(bits.joinToString(" \u00b7 "), color = pal.dim, fontSize = (11.5f * ts).sp)
 if (p.fileUrl != null) {
 Spacer(Modifier.height(9.dp))
 if (Wc.looksLikeAudio(p.fileUrl, p.fileName)) {
-Row(
-modifier = Modifier
-.fillMaxWidth()
-.background(pal.chipBg, RoundedCornerShape(12.dp))
-.border(1.dp, pal.line, RoundedCornerShape(12.dp))
-.clickable { openUrl(ctx, p.fileUrl) }
-.padding(horizontal = 10.dp, vertical = 8.dp),
-verticalAlignment = Alignment.CenterVertically
-) {
-Text("\u25B6", color = pal.accentText, fontSize = (16f * ts).sp, fontWeight = FontWeight.Bold)
-Spacer(Modifier.width(8.dp))
-Text("Voice note \u00b7 " + (p.fileName ?: "audio"), color = pal.txt, fontSize = (12.5f * ts).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-Spacer(Modifier.width(8.dp))
-Text("play", color = pal.accentText, fontSize = (11f * ts).sp)
-}
+AudioNoteRow(pal = pal, scale = ts, url = p.fileUrl, label = "Voice note")
 } else {
 AttachmentView(pal = pal, ts = ts, p = p)
 }

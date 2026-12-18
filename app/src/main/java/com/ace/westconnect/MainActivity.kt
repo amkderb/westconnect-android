@@ -549,6 +549,7 @@ var quietEnabled by remember { mutableStateOf(QuietHours.isEnabled(appCtx)) }
 var quietFrom by remember { mutableStateOf(QuietHours.fromHour(appCtx)) }
 var quietTo by remember { mutableStateOf(QuietHours.toHour(appCtx)) }
 var showStudy by remember { mutableStateOf(false) }
+var showSubjects by remember { mutableStateOf(false) }
 var studyTick by remember { mutableStateOf(0) }
 var openMember by remember { mutableStateOf<String?>(null) }
 var namesIsDone by remember { mutableStateOf(false) }
@@ -1193,6 +1194,15 @@ modifier = Modifier
 ) {
 Text("Study", color = pal.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 }
+Box(
+modifier = Modifier
+.background(pal.accent.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+.clickable { showSubjects = true }
+.padding(horizontal = 14.dp, vertical = 8.dp)
+) {
+Text("Subjects", color = pal.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+}
 }
 if (birthdayNames.isNotEmpty()) {
 Spacer(Modifier.height(8.dp))
@@ -1746,6 +1756,7 @@ namesTitle = null
 namesIsDone = false
 doneHandins = emptyList()
 showStudy = false
+showSubjects = false
 openMember = null
 classMembers = emptyList()
 classPoints = 0
@@ -1792,6 +1803,13 @@ StudyHubScreen(
 pal = pal, scale = scale,
 klass = m.klass,
 onClose = { showStudy = false; studyTick = studyTick + 1 }
+)
+}
+if (showSubjects) {
+SubjectsScreen(
+pal = pal, scale = scale,
+me = m,
+onClose = { showSubjects = false }
 )
 }
 val om = openMember

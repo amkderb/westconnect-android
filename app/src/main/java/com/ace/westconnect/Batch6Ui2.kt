@@ -192,17 +192,8 @@ fun CommentAttachment(pal: WcPalette, ts: Float, url: String, name: String?) {
     val ctx = LocalContext.current
     val label = name ?: "file"
     if (Wc.looksLikeAudio(url, name)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                .background(pal.chipBg, RoundedCornerShape(10.dp))
-                .border(1.dp, pal.line, RoundedCornerShape(10.dp))
-                .clickable { openUrl(ctx, url) }
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("\u25B6", color = pal.accentText, fontSize = (14f * ts).sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(8.dp))
-            Text("Voice note \u00b7 play", color = pal.txt, fontSize = (12f * ts).sp, modifier = Modifier.weight(1f))
+        Box(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            AudioNoteRow(pal = pal, scale = ts, url = url, label = "Voice note")
         }
     } else if (Wc.looksLikeImage(url, name)) {
         Row(
