@@ -551,7 +551,7 @@ var quietTo by remember { mutableStateOf(QuietHours.toHour(appCtx)) }
 var showStudy by remember { mutableStateOf(false) }
 var showSubjects by remember { mutableStateOf(false) }
 var subjectStart by remember { mutableStateOf<Subject?>(null) }
-var subjectsUnread by remember { mutableStateOf(false) }
+var subjectsUnread by remember { mutableStateOf(0) }
 var studyTick by remember { mutableStateOf(0) }
 var openMember by remember { mutableStateOf<String?>(null) }
 var namesIsDone by remember { mutableStateOf(false) }
@@ -1021,7 +1021,7 @@ LaunchedEffect(m.klass, m.uid, showSubjects) {
             try {
                 val list = withContext(Dispatchers.IO) { SubjectsApi.subjects(m.klass) }
                 val last = withContext(Dispatchers.IO) { DmApi.lastMessages(list.map { it.id }) }
-                subjectsUnread = list.any { s -> SubjectSeen.unread(appCtx, s.id, last[s.id]) }
+                subjectsUnread = list.count { s -> SubjectSeen.unread(appCtx, s.id, last[s.id]) }
             } catch (e: Exception) {
             }
             delay(15000)
@@ -1217,8 +1217,8 @@ modifier = Modifier
 .padding(horizontal = 14.dp, vertical = 8.dp)
 ) {
 Row(verticalAlignment = Alignment.CenterVertically) {
-Text("Subjects", color = pal.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-if (subjectsUnread) {
+Text(if (subjectsUnread > 0) "Subjects " + subjectsUnread else "Subjects", color = pal.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+if (subjectsUnread > 0) {
 Spacer(Modifier.width(5.dp))
 Box(modifier = Modifier.size(6.dp).background(pal.accent, CircleShape))
 }
@@ -1779,7 +1779,7 @@ doneHandins = emptyList()
 showStudy = false
 showSubjects = false
 subjectStart = null
-subjectsUnread = false
+subjectsUnread = 0
 openMember = null
 classMembers = emptyList()
 classPoints = 0
