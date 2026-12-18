@@ -18,6 +18,7 @@ import java.util.Calendar
 import java.util.Date
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
@@ -85,6 +86,21 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+fun prefStr(p: SharedPreferences, k: String, d: String): String {
+return try { p.getString(k, d) ?: d } catch (e: Exception) { d }
+}
+fun prefBool(p: SharedPreferences, k: String, d: Boolean): Boolean {
+return try { p.getBoolean(k, d) } catch (e: Exception) { d }
+}
+fun prefIntOrNull(p: SharedPreferences, k: String): Int? {
+return try { if (p.contains(k)) p.getInt(k, 0) else null } catch (e: Exception) { null }
+}
+fun prefSet(p: SharedPreferences, k: String): Set<String> {
+return try { p.getStringSet(k, emptySet<String>())?.toSet() ?: emptySet<String>() } catch (e: Exception) { emptySet<String>() }
+}
+fun prefLong(p: SharedPreferences, k: String): Long {
+return try { p.getLong(k, 0L) } catch (e: Exception) { 0L }
+}
 data class WcPalette(
 val dark: Boolean,
 val bg: Color,
@@ -225,31 +241,36 @@ if (firstResume) firstResume = false else resumeTick++
 }
 override fun onCreate(savedInstanceState: Bundle?) {
 super.onCreate(savedInstanceState)
-Wc.attach(applicationContext)
+try { Wc.attach(applicationContext) } catch (e: Exception) { }
 setContent {
 val ctx = LocalContext.current
 val prefs = remember { ctx.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE) }
 val configuration = LocalConfiguration.current
 val systemDark = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-var theme by remember { mutableStateOf(prefs.getString("theme", "dark") ?: "dark") }
-var accent by remember { mutableStateOf(prefs.getString("accent", "blue") ?: "blue") }
-var textSize by remember { mutableStateOf(prefs.getString("text_size", "normal") ?: "normal") }
-var bold by remember { mutableStateOf(prefs.getBoolean("bold_text", false)) }
-var bigButtons by remember { mutableStateOf(prefs.getBoolean("big_buttons", false)) }
-var highContrast by remember { mutableStateOf(prefs.getBoolean("high_contrast", false)) }
-var refreshOnResume by remember { mutableStateOf(prefs.getBoolean("refresh_on_resume", true)) }
-var customAccent by remember { mutableStateOf<Int?>(if (prefs.contains("custom_accent")) prefs.getInt("custom_accent", 0) else null) }
-var customBg by remember { mutableStateOf<Int?>(if (prefs.contains("custom_bg")) prefs.getInt("custom_bg", 0) else null) }
-var typeface by remember { mutableStateOf(prefs.getString("typeface", "sans") ?: "sans") }
-var underlineLinks by remember { mutableStateOf(prefs.getBoolean("underline_links", false)) }
-var flatBackground by remember { mutableStateOf(prefs.getBoolean("flat_background", false)) }
-var lessMotion by remember { mutableStateOf(prefs.getBoolean("less_motion", false)) }
+val savedTheme = prefStr(prefs, "theme", "dark")
+var theme by remember { mutableStateOf(if (savedTheme == "light" || savedTheme == "system") savedTheme else "dark") }
+val savedAccent = prefStr(prefs, "accent", "blue")
+var accent by remember { mutableStateOf(if (ACCENTS.any { it.first == savedAccent }) savedAccent else "blue") }
+val savedTextSize = prefStr(prefs, "text_size", "normal")
+var textSize by remember { mutableStateOf(if (savedTextSize == "small" || savedTextSize == "large") savedTextSize else "normal") }
+var bold by remember { mutableStateOf(prefBool(prefs, "bold_text", false)) }
+var bigButtons by remember { mutableStateOf(prefBool(prefs, "big_buttons", false)) }
+var highContrast by remember { mutableStateOf(prefBool(prefs, "high_contrast", false)) }
+var refreshOnResume by remember { mutableStateOf(prefBool(prefs, "refresh_on_resume", true)) }
+var customAccent by remember { mutableStateOf<Int?>(prefIntOrNull(prefs, "custom_accent")) }
+var customBg by remember { mutableStateOf<Int?>(prefIntOrNull(prefs, "custom_bg")) }
+val savedTypeface = prefStr(prefs, "typeface", "sans")
+var typeface by remember { mutableStateOf(if (savedTypeface == "serif" || savedTypeface == "mono") savedTypeface else "sans") }
+var underlineLinks by remember { mutableStateOf(prefBool(prefs, "underline_links", false)) }
+var flatBackground by remember { mutableStateOf(prefBool(prefs, "flat_background", false)) }
+var lessMotion by remember { mutableStateOf(prefBool(prefs, "less_motion", false)) }
 val useDark = when (theme) {
 "light" -> false
 "system" -> systemDark
 else -> true
 }
 val pal = remember(useDark, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion) {
+try {
 paletteFor(
 if (useDark) "dark" else "light", accent, highContrast,
 customAccent = customAccent,
@@ -259,6 +280,9 @@ flatBackground = flatBackground,
 underlineLinks = underlineLinks,
 lessMotion = lessMotion
 ).copy(bold = bold, bigButtons = bigButtons, highContrast = highContrast)
+} catch (e: Exception) {
+paletteFor("dark", "blue")
+}
 }
 val scale = remember(textSize) { textScaleFor(textSize) }
 val scheme = if (pal.dark) {
@@ -391,12 +415,12 @@ var composerBusy by remember { mutableStateOf(false) }
 var composerError by remember { mutableStateOf<String?>(null) }
 var query by remember { mutableStateOf("") }
 var tourStep by remember { mutableStateOf(-1) }
-var savedIds by remember { mutableStateOf(prefs.getStringSet("saved_posts", emptySet<String>())?.toSet() ?: emptySet<String>()) }
+var savedIds by remember { mutableStateOf(prefSet(prefs, "saved_posts")) }
 var savedOnly by remember { mutableStateOf(false) }
 var savedFetched by remember { mutableStateOf<List<Post>>(emptyList()) }
 var newIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 var boardDots by remember { mutableStateOf<Set<String>>(emptySet()) }
-var dueReminders by remember { mutableStateOf(prefs.getBoolean("due_reminders", true)) }
+var dueReminders by remember { mutableStateOf(prefBool(prefs, "due_reminders", true)) }
 var newPostAlerts by remember { mutableStateOf(NewPostAlerts.isEnabled(appCtx)) }
 var newPostInterval by remember { mutableStateOf(NewPostAlerts.intervalMin(appCtx)) }
 var offlineNote by remember { mutableStateOf<String?>(null) }
@@ -417,7 +441,7 @@ fun askNotifOnce() {
 try {
 if (Build.VERSION.SDK_INT >= 33) {
 val granted = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-if (!granted && !prefs.getBoolean("notif_asked", false)) {
+if (!granted && !prefBool(prefs, "notif_asked", false)) {
 prefs.edit().putBoolean("notif_asked", true).apply()
 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 }
@@ -426,7 +450,7 @@ notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 }
 }
 fun maybeShowTour() {
-if (!prefs.getBoolean("tour_seen", false)) tourStep = 0
+if (!prefBool(prefs, "tour_seen", false)) tourStep = 0
 }
 fun load(m: Member, b: String) {
 val cacheKey = "posts_cache_" + m.klass + "_" + b
@@ -445,7 +469,7 @@ prefs.edit()
 } catch (ce: Exception) {
 }
 val markerKey = "seen_board_" + b
-val old = prefs.getString(markerKey, null)
+val old = try { prefs.getString(markerKey, null) } catch (ce: Exception) { null }
 val newest = loaded.map { it.created }.filter { it.isNotEmpty() }.maxOrNull()
 val fresh = HashSet<String>()
 if (old != null) {
@@ -460,7 +484,7 @@ prefs.edit().putString(markerKey, newest).apply()
 val dots = HashSet<String>()
 for (p in loaded) {
 if (p.board != b && p.board != "due" && p.created.isNotEmpty()) {
-val seen = prefs.getString("seen_board_" + p.board, null)
+val seen = try { prefs.getString("seen_board_" + p.board, null) } catch (ce: Exception) { null }
 if (seen != null && p.created > seen) dots.add(p.board)
 }
 }
@@ -474,7 +498,7 @@ val cached = if (cachedRaw != null) Wc.postsFromJson(cachedRaw) else emptyList()
 if (cached.isNotEmpty()) {
 posts = cached
 newIds = emptySet()
-val savedAt = try { prefs.getLong(cacheTimeKey, 0L) } catch (ce: Exception) { 0L }
+val savedAt = prefLong(prefs, cacheTimeKey)
 val stamp = if (savedAt > 0L) SimpleDateFormat("d MMM, HH:mm", Locale.UK).format(Date(savedAt)) else ""
 offlineNote = if (stamp.isEmpty()) "Offline - last saved earlier" else "Offline - last saved " + stamp
 note = null
@@ -671,7 +695,7 @@ note = "This account is banned"
 } else {
 roles = withContext(Dispatchers.IO) { Wc.loadRoles() }
 member = row
-if (row.birthday.isNullOrBlank() && !prefs.getBoolean("birthday_asked", false)) {
+if (row.birthday.isNullOrBlank() && !prefBool(prefs, "birthday_asked", false)) {
 prefs.edit().putBoolean("birthday_asked", true).apply()
 showBirthdayPrompt = true
 }
@@ -1089,7 +1113,7 @@ title = nt, names = namesList, loading = namesLoading,
 onClose = { namesTitle = null }
 )
 }
-if (showBirthdayPrompt) {
+if (showBirthdayPrompt && member != null) {
 BirthdayPickerSheet(
 pal = pal,
 title = "Add your birthday",
