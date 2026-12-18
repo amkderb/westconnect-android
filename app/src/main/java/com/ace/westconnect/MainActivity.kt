@@ -1346,7 +1346,7 @@ modifier = Modifier
 .clickable { onCancel() }
 .padding(vertical = 12.dp),
 contentAlignment = Alignment.Center
-) { Text("Cancel", color = pal.txt, fontSize = 13.sp) }
+) { Text("Back", color = pal.txt, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold) }
 Box(
 modifier = Modifier
 .weight(1f)
