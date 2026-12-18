@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +68,7 @@ pal: WcPalette, scale: Float,
 p: Post, me: Member,
 actions: PostCard2Actions,
 isNew: Boolean = false, saved: Boolean = false,
-streak: Int = 0
+streak: Int = 0, commentCount: Int = 0
 ) {
 val ts = scale
 val onReact = actions.onReact
@@ -83,6 +85,7 @@ val onShowDone = actions.onShowDone
 val onAuthor = actions.onAuthor
 val onHandIn = actions.onHandIn
 val ctx = LocalContext.current
+var menuOpen by remember { mutableStateOf(false) }
 Column(
 modifier = Modifier
 .fillMaxWidth()
@@ -193,25 +196,76 @@ Spacer(Modifier.height(4.dp))
 Text(if (total == 1) "1 vote" else total.toString() + " votes", color = pal.dim, fontSize = (11f * ts).sp)
 }
 Spacer(Modifier.height(10.dp))
+val isAnnouncement = p.board == "announcements"
+val thumb = Wc.EMOJIS.firstOrNull() ?: "\uD83D\uDC4D"
 Row(
-modifier = Modifier.horizontalScroll(rememberScrollState()),
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+horizontalArrangement = Arrangement.spacedBy(6.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+val thumbCount = p.counts[thumb] ?: 0
+Chip(
+pal = pal,
+text = thumb + if (thumbCount > 0) " " + thumbCount else "",
+on = p.myReaction == thumb,
+onClick = { onReact(thumb) },
+scale = ts,
+onLongClick = { onShowReactions(thumb) }
+)
+Chip(
+pal = pal,
+text = "\uD83D\uDCAC" + (if (commentCount > 0) " " + commentCount else " Comments"),
+on = false,
+onClick = onComments,
+scale = ts
+)
+val doneText = (if (isAnnouncement) "I'm in" else "I did it") +
+(if (p.myDone) " \u2713" else "") +
+(if (streak > 0) " \u00b7 " + streak + "d" else "")
+Chip(
+pal = pal,
+text = doneText,
+on = p.myDone,
+onClick = onDone,
+scale = ts,
+onLongClick = { onShowDone() }
+)
+Box {
+Chip(
+pal = pal,
+text = "\u22EF",
+on = menuOpen,
+onClick = { menuOpen = true },
+scale = ts
+)
+DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+Row(
+modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
 horizontalArrangement = Arrangement.spacedBy(6.dp),
 verticalAlignment = Alignment.CenterVertically
 ) {
 Wc.EMOJIS.forEach { e ->
+if (e != thumb) {
 val n = p.counts[e] ?: 0
 Chip(
 pal = pal,
 text = e + if (n > 0) " " + n else "",
 on = p.myReaction == e,
-onClick = { onReact(e) },
+onClick = { menuOpen = false; onReact(e) },
 scale = ts,
-onLongClick = { onShowReactions(e) }
+onLongClick = { menuOpen = false; onShowReactions(e) }
 )
 }
-Chip(pal = pal, text = "Comments", on = false, onClick = onComments, scale = ts)
-Chip(pal = pal, text = if (saved) "Saved" else "Save", on = saved, onClick = onSave, scale = ts)
-Chip(pal = pal, text = "Share", on = false, onClick = {
+}
+}
+DropdownMenuItem(
+text = { Text(if (saved) "Unsave" else "Save", color = pal.txt, fontSize = 13.sp) },
+onClick = { menuOpen = false; onSave() }
+)
+DropdownMenuItem(
+text = { Text("Share", color = pal.txt, fontSize = 13.sp) },
+onClick = {
+menuOpen = false
 try {
 val boardLabel = BOARDS.firstOrNull { it.first == p.board }?.second ?: p.board
 val send = Intent(Intent.ACTION_SEND)
@@ -225,44 +279,46 @@ ctx.startActivity(Intent.createChooser(send, "Share post"))
 } catch (e: Exception) {
 Toast.makeText(ctx, "Could not open the share sheet", Toast.LENGTH_SHORT).show()
 }
-}, scale = ts)
+}
+)
+if (p.uid == me.uid) {
+DropdownMenuItem(
+text = { Text("Edit", color = pal.txt, fontSize = 13.sp) },
+onClick = { menuOpen = false; onEdit() }
+)
+}
 if (canPin) {
-Chip(pal = pal, text = if (p.pinned) "Unpin" else "Pin", on = p.pinned, onClick = onPin, scale = ts)
+DropdownMenuItem(
+text = { Text(if (p.pinned) "Unpin" else "Pin", color = pal.accentText, fontSize = 13.sp) },
+onClick = { menuOpen = false; onPin() }
+)
 }
 if (p.uid == me.uid) {
-Chip(pal = pal, text = "Edit", on = false, onClick = onEdit, scale = ts)
-Chip(pal = pal, text = "Delete", on = false, onClick = onDelete, danger = true, scale = ts)
-}
-}
-Spacer(Modifier.height(8.dp))
-val isAnnouncement = p.board == "announcements"
-Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-Chip(
-pal = pal,
-text = if (isAnnouncement) {
-if (p.myDone) "I'm in \u2713" else "I'm in"
-} else {
-if (p.myDone) "I did it \u2713" else "I did it"
-},
-on = p.myDone,
-onClick = onDone,
-scale = ts,
-onLongClick = { onShowDone() }
+DropdownMenuItem(
+text = { Text("Delete", color = pal.dangerText, fontSize = 13.sp) },
+onClick = { menuOpen = false; onDelete() }
 )
-if (streak > 0) {
-Text(streak.toString() + " day streak", color = pal.accentText, fontSize = (11f * ts).sp, fontWeight = FontWeight.SemiBold)
 }
 if (p.due != null && p.myDone) {
-Chip(pal = pal, text = "Hand in photo", on = false, onClick = onHandIn, scale = ts)
+DropdownMenuItem(
+text = { Text("Hand in photo", color = pal.txt, fontSize = 13.sp) },
+onClick = { menuOpen = false; onHandIn() }
+)
 }
 }
-if (p.doneNames.isNotEmpty()) {
+}
+}
+if (p.doneNames.size >= 2) {
 Spacer(Modifier.height(6.dp))
+val names = p.doneNames
+val label = if (names.size <= 2) names.joinToString(", ") else names.take(2).joinToString(", ") + " +" + (names.size - 2)
 Text(
-(if (isAnnouncement) "in: " else "did it: ") + p.doneNames.joinToString(", "),
+label,
 color = pal.dim,
 fontSize = (11f * ts).sp,
-modifier = Modifier.clickable { onShowDone() }
+maxLines = 1,
+overflow = TextOverflow.Ellipsis,
+modifier = Modifier.fillMaxWidth().clickable { onShowDone() }
 )
 }
 }
