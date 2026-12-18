@@ -184,11 +184,11 @@ fun MoreRow(
     val clickAction = onClick
     val clickableMod = if (clickAction != null) base.clickable { clickAction() } else base
     Row(
-        modifier = clickableMod.padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = clickableMod.padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(glyph, fontSize = 16.sp, color = if (accent) pal.accentText else pal.txt)
-        Spacer(Modifier.width(12.dp))
+        Text(glyph, fontSize = 15.sp, color = if (accent) pal.accentText else pal.txt)
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
@@ -197,14 +197,14 @@ fun MoreRow(
                 fontWeight = FontWeight.SemiBold
             )
             if (subtitle != null) {
-                Text(subtitle, color = pal.dim, fontSize = (11f * scale).sp)
+                Text(subtitle, color = pal.dim, fontSize = (10.5f * scale).sp, maxLines = 1)
             }
         }
         val tr = trailing
         if (tr != null) {
             Text(tr, color = pal.txt, fontSize = (12.5f * scale).sp, fontWeight = FontWeight.SemiBold)
         } else if (clickAction != null) {
-            Text("\u203A", color = pal.dim, fontSize = 18.sp)
+            Text("\u203A", color = pal.dim, fontSize = 16.sp)
         }
     }
 }
@@ -213,7 +213,7 @@ fun MoreRow(
 fun MoreScreen(
     pal: WcPalette,
     scale: Float,
-    name: String,
+    name: String = "",
     klass: String,
     savedCount: Int,
     points: Int,
@@ -222,64 +222,62 @@ fun MoreScreen(
     actions: MoreActions
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text("More", color = pal.txt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(name + " \u00b7 " + klass, color = pal.dim, fontSize = 11.5.sp)
-        Spacer(Modifier.height(14.dp))
+        Text("More", color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\u2605",
-            title = "Saved posts", subtitle = "Posts you tapped Save on",
+            title = "Saved posts", subtitle = "Posts you saved",
             trailing = savedCount.toString(), onClick = actions.onSaved
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\uD83D\uDD0D",
-            title = "Search", subtitle = "Find a post on the board",
+            title = "Search", subtitle = "Find a post",
             onClick = actions.onSearch
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\uD83D\uDC65",
             title = "Members", subtitle = "People in " + klass,
             onClick = actions.onMembers
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\uD83C\uDFC5",
-            title = "Class points this week", subtitle = "From your I did it ticks, resets Mondays",
+            title = "Class points", subtitle = "This week",
             trailing = points.toString()
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\uD83D\uDD25",
-            title = "I did it streak", subtitle = "Days in a row you ticked homework",
-            trailing = if (streak == 1) "1 day" else streak.toString() + " days"
+            title = "I did it streak", subtitle = if (streak == 1) "1 day" else streak.toString() + " days"
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\u2699",
-            title = "Settings", subtitle = "Profile, look, alerts, data and account",
+            title = "Settings", subtitle = "Profile, look, alerts",
             onClick = actions.onSettings
         )
         if (canAdmin) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             MoreRow(
                 pal = pal, scale = scale, glyph = "\uD83D\uDEE1",
-                title = "Admin", subtitle = "People, Reports, Roles and Subjects",
+                title = "Admin", subtitle = "People, reports, roles",
                 accent = true, onClick = actions.onAdmin
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\uD83D\uDCE4",
-            title = "Share the app", subtitle = "Send the install link to someone",
+            title = "Share the app", subtitle = "Send the install link",
             onClick = actions.onShare
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         MoreRow(
             pal = pal, scale = scale, glyph = "\u2713",
-            title = "Mark all read", subtitle = "Clear the new dots on every board",
+            title = "Mark all read", subtitle = "Clear new dots",
             onClick = actions.onMarkAllRead
         )
         Spacer(Modifier.height(24.dp))
