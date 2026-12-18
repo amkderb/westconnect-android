@@ -11,8 +11,8 @@ android {
         applicationId = "com.ace.westconnect2"
         minSdk = 26
         targetSdk = 34
-        versionCode = 34
-        versionName = "1.8"
+        versionCode = 35
+        versionName = "1.9"
     }
 
     signingConfigs {

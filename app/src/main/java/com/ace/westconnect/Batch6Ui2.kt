@@ -313,9 +313,29 @@ fun DoneSheet(
 @Composable
 fun MemberSheet(
     pal: WcPalette, scale: Float,
-    name: String, member: Member?, recent: List<Post>, onClose: () -> Unit
+    name: String, member: Member?, recent: List<Post>, onClose: () -> Unit,
+    myKlass: String = "", onMessageAbout: (Subject) -> Unit = {}
 ) {
     val ts = scale
+    var helperSubjects by remember { mutableStateOf<List<Subject>>(emptyList()) }
+    val klas = (member?.klass ?: "").ifEmpty { myKlass }
+    LaunchedEffect(name, member?.uid, klas) {
+        if (klas.isNotEmpty()) {
+            try {
+                val all = withContext(Dispatchers.IO) { SubjectsApi.subjects(klas) }
+                val uid = member?.uid ?: ""
+                helperSubjects = all.filter { s ->
+                    if (uid.isNotEmpty() && s.helperUid.isNotEmpty()) s.helperUid == uid
+                    else s.helperName.trim().isNotEmpty() &&
+                        s.helperName.trim().equals(name.trim(), ignoreCase = true)
+                }
+            } catch (e: Exception) {
+                helperSubjects = emptyList()
+            }
+        } else {
+            helperSubjects = emptyList()
+        }
+    }
     BackHandler { onClose() }
     Box(
         modifier = Modifier.fillMaxSize().background(Color(0x99000000))
@@ -354,6 +374,27 @@ fun MemberSheet(
                 }
                 Box(modifier = Modifier.clickable { onClose() }.padding(6.dp)) {
                     Text("Close", color = pal.dim, fontSize = (12.5f * ts).sp)
+                }
+            }
+            if (helperSubjects.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("Message about", color = pal.dim, fontSize = 11.5.sp)
+                Spacer(Modifier.height(4.dp))
+                helperSubjects.forEach { s ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                            .background(pal.accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                            .border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .clickable { onMessageAbout(s) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            "Message about " + s.name,
+                            color = pal.accentText,
+                            fontSize = (13f * ts).sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

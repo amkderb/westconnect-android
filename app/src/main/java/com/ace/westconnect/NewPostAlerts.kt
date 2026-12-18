@@ -152,8 +152,6 @@ class NewPostReceiver : BroadcastReceiver() {
                 emptyList()
             }
         }
-        if (posts.isEmpty()) return
-
         var newest: Post? = null
         for (p in posts) {
             if (p.created.isEmpty()) continue
@@ -163,32 +161,37 @@ class NewPostReceiver : BroadcastReceiver() {
                 if (cur == null || p.created > cur.created) newest = p
             }
         }
-        val hit = newest ?: return
-        if (prefs.getString("new_post_last_notified", null) == hit.id) return
-        if (QuietHours.isQuietNow(context)) return
-
-        NewPostAlerts.ensureChannel(context)
-        val body = hit.body
-        val snippet = if (body.length > 60) body.substring(0, 60) else body
-        val text = "New on WestConnect: " + hit.author + ": " + snippet
-        val tap = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val builder = NotificationCompat.Builder(context, NewPostAlerts.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("WestConnect")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .setContentIntent(tap)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-        val nm = NotificationManagerCompat.from(context)
-        if (nm.areNotificationsEnabled()) {
-            nm.notify(9001, builder.build())
-            prefs.edit().putString("new_post_last_notified", hit.id).apply()
+        val hit = newest
+        if (hit != null) {
+            if (prefs.getString("new_post_last_notified", null) != hit.id && !QuietHours.isQuietNow(context)) {
+                NewPostAlerts.ensureChannel(context)
+                val body = hit.body
+                val snippet = if (body.length > 60) body.substring(0, 60) else body
+                val text = "New on WestConnect: " + hit.author + ": " + snippet
+                val tap = PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val builder = NotificationCompat.Builder(context, NewPostAlerts.CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("WestConnect")
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setAutoCancel(true)
+                    .setContentIntent(tap)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                val nm = NotificationManagerCompat.from(context)
+                if (nm.areNotificationsEnabled()) {
+                    nm.notify(9001, builder.build())
+                    prefs.edit().putString("new_post_last_notified", hit.id).apply()
+                }
+            }
+        }
+        try {
+            SubjectAlerts.checkAndNotify(context, klass)
+        } catch (e: Exception) {
         }
     }
 }
