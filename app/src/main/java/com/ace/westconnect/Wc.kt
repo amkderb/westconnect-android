@@ -11,7 +11,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 
-data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean, val uid: String)
+data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean, val uid: String, val birthday: String? = null)
 
 data class Comment(val id: String, val author: String, val body: String, val created: String)
 
@@ -289,13 +289,19 @@ object Wc {
 
     fun me(uid: String): Member? {
         val q = URLEncoder.encode("eq.$uid", "UTF-8")
-        val arr = JSONArray(call("GET", "/rest/v1/members?select=id,name,class,role,banned&uid=$q&limit=1"))
+        val base = "/rest/v1/members?select=id,name,class,role,banned"
+        val arr = try {
+            JSONArray(call("GET", base + ",birthday&uid=$q&limit=1"))
+        } catch (ex: Exception) {
+            JSONArray(call("GET", base + "&uid=$q&limit=1"))
+        }
         if (arr.length() == 0) return null
         val m = arr.getJSONObject(0)
+        val bday = if (m.isNull("birthday")) null else m.optString("birthday", "").ifEmpty { null }
         return Member(
             id = m.getString("id"), name = m.getString("name"),
             klass = m.optString("class", ""), role = m.optString("role", "member"),
-            banned = m.optBoolean("banned", false), uid = uid
+            banned = m.optBoolean("banned", false), uid = uid, birthday = bday
         )
     }
 
@@ -607,6 +613,60 @@ object Wc {
         call("DELETE", "/rest/v1/posts?id=eq." + URLEncoder.encode(id, "UTF-8"))
     }
 
+    fun editPost(id: String, body: String, tag: String?, dueDate: String?, dueTime: String?) {
+        val row = JSONObject()
+            .put("body", body)
+            .put("tag", if (tag != null) tag else JSONObject.NULL)
+            .put("due_date", if (dueDate != null) dueDate else JSONObject.NULL)
+            .put("due_time", if (dueDate != null && dueTime != null) dueTime else JSONObject.NULL)
+        call(
+            "PATCH", "/rest/v1/posts?id=eq." + URLEncoder.encode(id, "UTF-8"),
+            row.toString(), "return=minimal"
+        )
+    }
+
+    // Calls set_my_birthday(p_b date) if it exists. Never throws: returns ok, bad_date, not_signed_in, no_member or error.
+    fun setMyBirthday(date: String): String {
+        return try {
+            ensureSession()
+            val raw = call("POST", "/rest/v1/rpc/set_my_birthday", JSONObject().put("b", date).toString()).trim()
+            raw.trim('"')
+        } catch (e: Exception) {
+            "error"
+        }
+    }
+
+    fun reactionNames(postId: String, emoji: String): List<String> {
+        val pid = URLEncoder.encode(postId, "UTF-8")
+        val em = URLEncoder.encode(emoji, "UTF-8")
+        val arr = JSONArray(call("GET", "/rest/v1/reactions?select=uid&post_id=eq.$pid&emoji=eq.$em"))
+        val uids = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val u = arr.getJSONObject(i).optString("uid", "")
+            if (u.isNotEmpty() && !uids.contains(u)) uids.add(u)
+        }
+        if (uids.isEmpty()) return emptyList()
+        val filter = "in." + e("(" + uids.joinToString(",") + ")")
+        val marr = JSONArray(call("GET", "/rest/v1/members?select=name,uid&uid=$filter"))
+        val names = ArrayList<String>()
+        for (i in 0 until marr.length()) {
+            val n = marr.getJSONObject(i).optString("name", "")
+            if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+        }
+        return names
+    }
+
+    fun doneNames(postId: String): List<String> {
+        val pid = URLEncoder.encode(postId, "UTF-8")
+        val arr = JSONArray(call("GET", "/rest/v1/post_done?select=name&post_id=eq.$pid"))
+        val names = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val n = arr.getJSONObject(i).optString("name", "")
+            if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+        }
+        return names
+    }
+
     fun setPinned(postId: String, pinned: Boolean) {
         call(
             "PATCH", "/rest/v1/posts?id=eq." + URLEncoder.encode(postId, "UTF-8"),
@@ -698,17 +758,24 @@ object Wc {
     }
 
     fun adminMembers(): List<Member> {
-        val arr = JSONArray(call("GET", "/rest/v1/members?select=id,name,class,role,banned,approved,ban_reason,uid,created_at&order=created_at"))
+        val base = "/rest/v1/members?select=id,name,class,role,banned,approved,ban_reason,uid,created_at"
+        val arr = try {
+            JSONArray(call("GET", base + ",birthday&order=created_at"))
+        } catch (ex: Exception) {
+            JSONArray(call("GET", base + "&order=created_at"))
+        }
         val list = ArrayList<Member>()
         for (i in 0 until arr.length()) {
             val m = arr.getJSONObject(i)
+            val bday = if (m.isNull("birthday")) null else m.optString("birthday", "").ifEmpty { null }
             list.add(Member(
                 id = m.optString("id", ""),
                 name = m.optString("name", ""),
                 klass = m.optString("class", ""),
                 role = m.optString("role", "member"),
                 banned = m.optBoolean("banned", false),
-                uid = m.optString("uid", "")
+                uid = m.optString("uid", ""),
+                birthday = bday
             ))
         }
         return list

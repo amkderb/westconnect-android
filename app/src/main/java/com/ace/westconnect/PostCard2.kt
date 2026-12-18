@@ -52,7 +52,10 @@ onReact: (String) -> Unit, onDone: () -> Unit,
 onComments: () -> Unit, onDelete: () -> Unit,
 onVote: (Int) -> Unit,
 canPin: Boolean = false, onPin: () -> Unit = {},
-isNew: Boolean = false, saved: Boolean = false, onSave: () -> Unit = {}
+isNew: Boolean = false, saved: Boolean = false, onSave: () -> Unit = {},
+onEdit: () -> Unit = {},
+onShowReactions: (String) -> Unit = {},
+onShowDone: () -> Unit = {}
 ) {
 val ts = scale
 val ctx = LocalContext.current
@@ -174,7 +177,8 @@ pal = pal,
 text = e + if (n > 0) " " + n else "",
 on = p.myReaction == e,
 onClick = { onReact(e) },
-scale = ts
+scale = ts,
+onLongClick = { onShowReactions(e) }
 )
 }
 Chip(pal = pal, text = "Comments", on = false, onClick = onComments, scale = ts)
@@ -198,6 +202,7 @@ if (canPin) {
 Chip(pal = pal, text = if (p.pinned) "Unpin" else "Pin", on = p.pinned, onClick = onPin, scale = ts)
 }
 if (p.uid == me.uid) {
+Chip(pal = pal, text = "Edit", on = false, onClick = onEdit, scale = ts)
 Chip(pal = pal, text = "Delete", on = false, onClick = onDelete, danger = true, scale = ts)
 }
 }
@@ -212,11 +217,17 @@ if (p.myDone) "I did it \u2713" else "I did it"
 },
 on = p.myDone,
 onClick = onDone,
-scale = ts
+scale = ts,
+onLongClick = { onShowDone() }
 )
 if (p.doneNames.isNotEmpty()) {
 Spacer(Modifier.height(6.dp))
-Text((if (isAnnouncement) "in: " else "did it: ") + p.doneNames.joinToString(", "), color = pal.dim, fontSize = (11f * ts).sp)
+Text(
+(if (isAnnouncement) "in: " else "did it: ") + p.doneNames.joinToString(", "),
+color = pal.dim,
+fontSize = (11f * ts).sp,
+modifier = Modifier.clickable { onShowDone() }
+)
 }
 }
 }

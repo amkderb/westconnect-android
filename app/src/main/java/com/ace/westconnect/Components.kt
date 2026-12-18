@@ -11,7 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -156,14 +158,19 @@ klass: String,
 onClose: () -> Unit,
 onSend: (String, String?, String?, String?, List<String>, PickedFile?) -> Unit,
 busy: Boolean = false,
-error: String? = null
+error: String? = null,
+editing: Boolean = false,
+initialBody: String = "",
+initialTag: String? = null,
+initialDueDate: String? = null,
+initialDueTime: String? = null
 ) {
 val ctx = LocalContext.current
 val scope = rememberCoroutineScope()
-var draft by remember { mutableStateOf("") }
-var tag by remember { mutableStateOf<String?>(null) }
-var dueDate by remember { mutableStateOf<String?>(null) }
-var dueTime by remember { mutableStateOf<String?>(null) }
+var draft by remember { mutableStateOf(initialBody) }
+var tag by remember { mutableStateOf(initialTag) }
+var dueDate by remember { mutableStateOf(initialDueDate) }
+var dueTime by remember { mutableStateOf(initialDueTime) }
 var pollOn by remember { mutableStateOf(false) }
 val pollFields = remember { mutableStateListOf("", "") }
 var picked by remember { mutableStateOf<PickedFile?>(null) }
@@ -256,7 +263,7 @@ indication = null
 .verticalScroll(rememberScrollState())
 .padding(18.dp)
 ) {
-Text("Post to " + klass, color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+Text(if (editing) "Edit post" else "Post to " + klass, color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 Spacer(Modifier.height(10.dp))
 OutlinedTextField(
 value = draft,
@@ -476,7 +483,7 @@ Box(modifier = Modifier.size(10.dp).background(pal.onAccent, CircleShape))
 CircularProgressIndicator(color = pal.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
 }
 } else {
-Text("Post", fontWeight = FontWeight.Bold)
+Text(if (editing) "Save" else "Post", fontWeight = FontWeight.Bold)
 }
 }
 Spacer(Modifier.height(6.dp))
@@ -722,9 +729,11 @@ klass: String, onClass: (String) -> Unit,
 password: String, onPassword: (String) -> Unit,
 passcode: String, onPasscode: (String) -> Unit,
 busy: Boolean, note: String?, onGo: () -> Unit,
-onBack: () -> Unit
+onBack: () -> Unit,
+birthday: String? = null, onBirthday: (String?) -> Unit = {}
 ) {
 var classMenu by remember { mutableStateOf(false) }
+var showBday by remember { mutableStateOf(false) }
 val missing = passwordMissing(password)
 val rulesOk = missing.isEmpty()
 val level = passwordStrength(password)
@@ -863,6 +872,27 @@ modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(12.dp),
 colors = outlinedColors(pal)
 )
+Spacer(Modifier.height(12.dp))
+Text("Birthday", color = pal.dim, fontSize = 11.5.sp)
+Spacer(Modifier.height(4.dp))
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp)
+.background(pal.fieldBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable(enabled = !busy) { showBday = true }
+.padding(horizontal = 13.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(
+birthday ?: "Choose date",
+color = if (birthday != null) pal.txt else pal.dim,
+fontSize = 15.sp,
+modifier = Modifier.weight(1f)
+)
+Text("\u25BE", color = pal.dim, fontSize = 12.sp)
+}
 if (note != null) {
 Spacer(Modifier.height(10.dp))
 Text(note, color = pal.danger, fontSize = 12.5.sp)
@@ -892,6 +922,17 @@ Text("Already have an account? Sign in", color = pal.dim, fontSize = 12.5.sp)
 }
 }
 Spacer(Modifier.height(16.dp))
+}
+if (showBday) {
+BirthdayPickerSheet(
+pal = pal,
+title = "Your birthday",
+initial = birthday,
+showSkip = false,
+onSave = { onBirthday(it); showBday = false },
+onSkip = { showBday = false },
+onClose = { showBday = false }
+)
 }
 }
 @Composable
@@ -1258,12 +1299,14 @@ Text("did it: " + p.doneNames.joinToString(", "), color = pal.dim, fontSize = (1
 }
 }
 }
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Chip(
 pal: WcPalette,
 text: String, on: Boolean, onClick: () -> Unit,
 danger: Boolean = false, scale: Float = 1f,
-modifier: Modifier = Modifier
+modifier: Modifier = Modifier,
+onLongClick: (() -> Unit)? = null
 ) {
 val border = if (on) pal.accent.copy(alpha = 0.6f) else pal.line
 val bg = if (on) pal.accent.copy(alpha = 0.2f) else pal.chipBg
@@ -1276,7 +1319,10 @@ Box(
 modifier = modifier
 .background(bg, RoundedCornerShape(999.dp))
 .border(1.dp, border, RoundedCornerShape(999.dp))
-.clickable { onClick() }
+.then(
+if (onLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+else Modifier.clickable { onClick() }
+)
 .padding(
 horizontal = if (pal.bigButtons) 16.dp else 12.dp,
 vertical = if (pal.bigButtons) 11.dp else 7.dp
@@ -2650,6 +2696,234 @@ fontSize = 13.5.sp,
 fontWeight = FontWeight.Bold
 )
 }
+}
+}
+}
+}
+
+@Composable
+fun NamesSheet(
+pal: WcPalette, scale: Float,
+title: String, names: List<String>, loading: Boolean,
+onClose: () -> Unit
+) {
+val ts = scale
+BackHandler { onClose() }
+Box(
+modifier = Modifier
+.fillMaxSize()
+.background(Color(0x99000000))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) { onClose() }
+) {
+Column(
+modifier = Modifier
+.align(Alignment.BottomCenter)
+.fillMaxWidth()
+.heightIn(max = 420.dp)
+.background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+.border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) {}
+.padding(16.dp)
+) {
+Row(verticalAlignment = Alignment.CenterVertically) {
+Text(title, color = pal.txt, fontSize = (16f * ts).sp, fontWeight = FontWeight.Bold,
+modifier = Modifier.weight(1f))
+Box(modifier = Modifier.clickable { onClose() }.padding(6.dp)) {
+Text("Close", color = pal.dim, fontSize = (12.5f * ts).sp)
+}
+}
+Spacer(Modifier.height(8.dp))
+when {
+loading -> Text("Loading\u2026", color = pal.dim, fontSize = (12.5f * ts).sp)
+names.isEmpty() -> Text("Nobody yet.", color = pal.dim, fontSize = (12.5f * ts).sp)
+else -> Column(
+modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+) {
+names.forEach { n ->
+Text(
+n,
+color = pal.txt,
+fontSize = (13.5f * ts).sp,
+fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Normal,
+modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+)
+}
+}
+}
+}
+}
+}
+
+@Composable
+fun BirthdayPickerSheet(
+pal: WcPalette,
+title: String,
+initial: String?,
+showSkip: Boolean,
+onSave: (String) -> Unit,
+onSkip: () -> Unit,
+onClose: () -> Unit
+) {
+val now = Calendar.getInstance()
+val parts = initial?.split("-")
+var day by remember { mutableStateOf(parts?.getOrNull(2)?.toIntOrNull() ?: 1) }
+var month by remember { mutableStateOf(((parts?.getOrNull(1)?.toIntOrNull() ?: 1) - 1).coerceIn(0, 11)) }
+var year by remember { mutableStateOf(parts?.getOrNull(0)?.toIntOrNull() ?: (now.get(Calendar.YEAR) - 10)) }
+var openDay by remember { mutableStateOf(false) }
+var openMonth by remember { mutableStateOf(false) }
+var openYear by remember { mutableStateOf(false) }
+val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+val dimCal = Calendar.getInstance()
+dimCal.set(year, month, 1)
+val maxDay = dimCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+val chosenDay = day.coerceIn(1, maxDay)
+val picked = Calendar.getInstance()
+picked.set(year, month, chosenDay, 0, 0, 0)
+picked.set(Calendar.MILLISECOND, 0)
+val today = Calendar.getInstance()
+today.set(Calendar.HOUR_OF_DAY, 0)
+today.set(Calendar.MINUTE, 0)
+today.set(Calendar.SECOND, 0)
+today.set(Calendar.MILLISECOND, 0)
+val valid = picked.before(today)
+val iso = year.toString() + "-" + padded(month + 1) + "-" + padded(chosenDay)
+val currentYear = now.get(Calendar.YEAR)
+BackHandler { onClose() }
+Box(
+modifier = Modifier
+.fillMaxSize()
+.background(Color(0x99000000))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) { onClose() }
+) {
+Column(
+modifier = Modifier
+.align(Alignment.BottomCenter)
+.fillMaxWidth()
+.background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+.border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+.clickable(
+interactionSource = remember { MutableInteractionSource() },
+indication = null
+) {}
+.padding(18.dp)
+) {
+Text(title, color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.height(4.dp))
+Text("Day, month and year", color = pal.dim, fontSize = 12.sp)
+Spacer(Modifier.height(12.dp))
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.spacedBy(8.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Box(modifier = Modifier.weight(1f)) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.height(46.dp)
+.background(pal.fieldBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable { openDay = true }
+.padding(horizontal = 10.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(padded(chosenDay), color = pal.txt, fontSize = 14.sp, modifier = Modifier.weight(1f))
+Text("\u25BE", color = pal.dim, fontSize = 11.sp)
+}
+DropdownMenu(expanded = openDay, onDismissRequest = { openDay = false }) {
+for (d in 1..maxDay) {
+DropdownMenuItem(
+text = { Text(padded(d)) },
+onClick = { day = d; openDay = false }
+)
+}
+}
+}
+Box(modifier = Modifier.weight(1f)) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.height(46.dp)
+.background(pal.fieldBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable { openMonth = true }
+.padding(horizontal = 10.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(months[month], color = pal.txt, fontSize = 14.sp, modifier = Modifier.weight(1f))
+Text("\u25BE", color = pal.dim, fontSize = 11.sp)
+}
+DropdownMenu(expanded = openMonth, onDismissRequest = { openMonth = false }) {
+months.forEachIndexed { i, label ->
+DropdownMenuItem(
+text = { Text(label) },
+onClick = { month = i; openMonth = false }
+)
+}
+}
+}
+Box(modifier = Modifier.weight(1.2f)) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.height(46.dp)
+.background(pal.fieldBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable { openYear = true }
+.padding(horizontal = 10.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(year.toString(), color = pal.txt, fontSize = 14.sp, modifier = Modifier.weight(1f))
+Text("\u25BE", color = pal.dim, fontSize = 11.sp)
+}
+DropdownMenu(expanded = openYear, onDismissRequest = { openYear = false }) {
+for (y in currentYear downTo currentYear - 100) {
+DropdownMenuItem(
+text = { Text(y.toString()) },
+onClick = { year = y; openYear = false }
+)
+}
+}
+}
+}
+if (!valid) {
+Spacer(Modifier.height(8.dp))
+Text("Pick a date before today", color = pal.danger, fontSize = 12.sp)
+}
+Spacer(Modifier.height(14.dp))
+Button(
+onClick = { if (valid) onSave(iso) },
+enabled = valid,
+modifier = Modifier.fillMaxWidth().height(46.dp),
+shape = RoundedCornerShape(14.dp),
+colors = ButtonDefaults.buttonColors(
+containerColor = pal.accent,
+contentColor = pal.onAccent
+)
+) {
+Text("Save", fontWeight = FontWeight.Bold)
+}
+if (showSkip) {
+Spacer(Modifier.height(6.dp))
+Box(
+modifier = Modifier.fillMaxWidth().clickable { onSkip() }.padding(8.dp),
+contentAlignment = Alignment.Center
+) { Text("Skip", color = pal.dim, fontSize = 13.sp) }
+} else {
+Spacer(Modifier.height(6.dp))
+Box(
+modifier = Modifier.fillMaxWidth().clickable { onClose() }.padding(8.dp),
+contentAlignment = Alignment.Center
+) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
 }
 }
 }
