@@ -13,7 +13,7 @@ import java.security.MessageDigest
 
 data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean, val uid: String, val birthday: String? = null)
 
-data class Comment(val id: String, val author: String, val body: String, val created: String)
+data class Comment(val id: String, val author: String, val body: String, val created: String, val fileUrl: String? = null, val fileName: String? = null)
 
 data class Post(
     val id: String, val board: String, val body: String, val author: String,
@@ -96,7 +96,7 @@ fun canEditRoles(member: Member, roles: List<Role>): Boolean =
     isSuper(member) || hasPerm(member, roles, "edit_roles")
 
 object Wc {
-    const val VERSION = "1.7"
+    const val VERSION = "1.8"
     private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
     private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
     private const val BUCKET = "files"
@@ -631,6 +631,13 @@ object Wc {
         return BASE + "/storage/v1/object/public/" + BUCKET + "/" + encoded
     }
 
+    fun looksLikeAudio(url: String?, name: String?): Boolean {
+        val exts = listOf(".m4a", ".mp3", ".wav", ".ogg", ".aac", ".opus")
+        val n = (name ?: "").lowercase()
+        val u = (url ?: "").substringBefore("?").lowercase()
+        return exts.any { n.endsWith(it) || u.endsWith(it) }
+    }
+
     fun looksLikeImage(url: String?, name: String?): Boolean {
         val exts = listOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic")
         val n = (name ?: "").lowercase()
@@ -790,21 +797,27 @@ object Wc {
 
     fun comments(postId: String): List<Comment> {
         val pid = URLEncoder.encode(postId, "UTF-8")
-        val arr = JSONArray(call("GET", "/rest/v1/comments?select=id,author,body,created_at" +
+        val arr = JSONArray(call("GET", "/rest/v1/comments?select=id,author,body,created_at,file_url,file_name" +
             "&post_id=eq.$pid&order=created_at.asc&limit=50"))
         val list = ArrayList<Comment>()
         for (i in 0 until arr.length()) {
             val c = arr.getJSONObject(i)
             list.add(Comment(
-                c.optString("id"), c.optString("author"), c.optString("body"), c.optString("created_at")
+                c.optString("id"), c.optString("author"), c.optString("body"), c.optString("created_at"),
+                if (c.isNull("file_url")) null else c.optString("file_url").ifEmpty { null },
+                if (c.isNull("file_name")) null else c.optString("file_name").ifEmpty { null }
             ))
         }
         return list
     }
 
-    fun addComment(postId: String, author: String, body: String) {
-        call("POST", "/rest/v1/comments",
-            JSONObject().put("post_id", postId).put("author", author).put("body", body).toString())
+    fun addComment(postId: String, author: String, body: String, fileUrl: String? = null, fileName: String? = null) {
+        val row = JSONObject().put("post_id", postId).put("author", author).put("body", body)
+        if (fileUrl != null) {
+            row.put("file_url", fileUrl)
+            row.put("file_name", fileName ?: "file")
+        }
+        call("POST", "/rest/v1/comments", row.toString())
     }
 
     private fun e(v: String): String = URLEncoder.encode(v, "UTF-8")
@@ -990,3 +1003,4 @@ object Wc {
         call("DELETE", "/rest/v1/roles?name=eq." + e(name), null, "return=minimal")
     }
 }
+
