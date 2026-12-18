@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,12 +47,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -284,6 +288,7 @@ fun DmThreadScreen(
     var replyTo by remember { mutableStateOf<DmMessage?>(null) }
     var reactions by remember { mutableStateOf<List<MsgReaction>>(emptyList()) }
     var pending by remember { mutableStateOf<List<ScheduledMsg>>(emptyList()) }
+    var schedOpen by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -490,18 +495,10 @@ fun DmThreadScreen(
         }
     }
 
-    fun finishSchedule(y: Int, mo: Int, d: Int, hh: Int, mm: Int, ss: Int) {
+    fun finishScheduleAt(at: Long) {
         val msgText = draft.trim()
         if (msgText.isEmpty()) {
             note = "Type the message first"
-            return
-        }
-        val cal = java.util.Calendar.getInstance()
-        cal.set(y, mo, d, hh, mm, ss)
-        cal.set(java.util.Calendar.MILLISECOND, 0)
-        val at = cal.timeInMillis
-        if (at <= System.currentTimeMillis()) {
-            note = "Pick a time in the future"
             return
         }
         val exact = ScheduledStore.canExact(ctx)
@@ -513,6 +510,7 @@ fun DmThreadScreen(
         )
         ScheduledStore.add(ctx, item)
         draft = ""
+        schedOpen = false
         pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
         if (exact) {
             note = null
@@ -525,6 +523,22 @@ fun DmThreadScreen(
         }
     }
 
+    fun finishScheduleIn(secs: Int) {
+        finishScheduleAt(System.currentTimeMillis() + secs * 1000L)
+    }
+
+    fun finishSchedule(y: Int, mo: Int, d: Int, hh: Int, mm: Int, ss: Int) {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(y, mo, d, hh, mm, ss)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val at = cal.timeInMillis
+        if (at <= System.currentTimeMillis()) {
+            note = "Pick a time in the future"
+            return
+        }
+        finishScheduleAt(at)
+    }
+
     fun scheduleDraft() {
         val text = draft.trim()
         if (text.isEmpty()) {
@@ -535,6 +549,10 @@ fun DmThreadScreen(
             note = "Finish editing first"
             return
         }
+        schedOpen = true
+    }
+
+    fun openDateTimePicker() {
         val act = ctx as? android.app.Activity
         if (act == null) {
             note = "Could not open the date picker"
@@ -1267,6 +1285,17 @@ fun DmThreadScreen(
                 }
             )
         }
+        if (schedOpen) {
+            DmScheduleSheet(
+                pal = pal, scale = scale,
+                onScheduleIn = { secs ->
+                    schedOpen = false
+                    finishScheduleIn(secs)
+                },
+                onPickAtTime = { openDateTimePicker() },
+                onClose = { schedOpen = false }
+            )
+        }
     }
 }
 
@@ -1530,6 +1559,150 @@ fun DmPostPickerSheet(
             }
         }
     }
+}
+
+@Composable
+fun DmScheduleSheet(
+    pal: WcPalette,
+    scale: Float,
+    onScheduleIn: (Int) -> Unit,
+    onPickAtTime: () -> Unit,
+    onClose: () -> Unit
+) {
+    val ts = scale
+    var mode by remember { mutableStateOf(0) }
+    var amount by remember { mutableStateOf("5") }
+    var unit by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(mode) {
+        if (mode == 0) {
+            delay(120)
+            try { focus.requestFocus() } catch (e: Exception) {}
+        }
+    }
+    BackHandler { onClose() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Schedule message", color = pal.txt, fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                )
+                Box(modifier = Modifier.clickable { onClose() }.padding(6.dp)) {
+                    Text("Close", color = pal.dim, fontSize = (12f * ts).sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(pal = pal, text = "In a while", on = mode == 0, scale = ts, onClick = {
+                    mode = 0
+                    error = null
+                })
+                Chip(pal = pal, text = "At a time", on = mode == 1, scale = ts, onClick = {
+                    mode = 1
+                    error = null
+                })
+            }
+            Spacer(Modifier.height(12.dp))
+            if (mode == 0) {
+                Text("Send after", color = pal.dim, fontSize = 11.5.sp)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { v ->
+                        amount = v.filter { it.isDigit() }.take(4)
+                        error = null
+                    },
+                    singleLine = true,
+                    placeholder = { Text("5", color = pal.dim, fontSize = 13.sp) },
+                    textStyle = TextStyle(fontSize = 14.sp, color = pal.txt),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(110.dp).focusRequester(focus),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = outlinedColors(pal)
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Seconds", "Minutes", "Hours").forEachIndexed { i, label ->
+                        Chip(pal = pal, text = label, on = unit == i, scale = ts, onClick = {
+                            unit = i
+                            error = null
+                        })
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val secs = dmScheduleSeconds(amount, unit)
+                Text(
+                    if (secs != null) "Sends in " + dmCountdown(secs * 1000L) else "Use 1 to 3600 seconds",
+                    color = if (secs != null) pal.dim else pal.danger,
+                    fontSize = 11.5.sp
+                )
+                val err = error
+                if (err != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(err, color = pal.danger, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pal.accent, RoundedCornerShape(12.dp))
+                        .border(1.dp, pal.accent, RoundedCornerShape(12.dp))
+                        .clickable {
+                            val s = dmScheduleSeconds(amount, unit)
+                            if (s == null) error = "Enter 1 to 3600 seconds" else onScheduleIn(s)
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Schedule", color = pal.onAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Text(
+                    "Pick the day, time and seconds. The message sends at that time.",
+                    color = pal.dim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pal.accent, RoundedCornerShape(12.dp))
+                        .border(1.dp, pal.accent, RoundedCornerShape(12.dp))
+                        .clickable { onPickAtTime() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Pick date & time", color = pal.onAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+fun dmScheduleSeconds(amountText: String, unit: Int): Int? {
+    val n = amountText.trim().toIntOrNull() ?: return null
+    val mult = when (unit) {
+        0 -> 1
+        1 -> 60
+        else -> 3600
+    }
+    val total = n * mult
+    return if (total in 1..3600) total else null
 }
 
 fun dmCountdown(ms: Long): String {
