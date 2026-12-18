@@ -18,7 +18,29 @@ object NewPostAlerts {
     private const val KEY_ENABLED = "new_post_alerts"
     private const val KEY_LAST_NOTIFIED = "new_post_last_notified"
     private const val KEY_CLASS = "member_class"
-    private const val INTERVAL = 30L * 60L * 1000L
+    const val KEY_INTERVAL_MIN = "newpost_interval_min"
+    const val DEFAULT_INTERVAL_MIN = 30
+    val INTERVAL_OPTIONS = listOf(30, 15, 10, 5, 2)
+
+    fun intervalMin(ctx: Context): Int {
+        return try {
+            val v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_INTERVAL_MIN, DEFAULT_INTERVAL_MIN)
+            if (v in INTERVAL_OPTIONS) v else DEFAULT_INTERVAL_MIN
+        } catch (e: Exception) {
+            DEFAULT_INTERVAL_MIN
+        }
+    }
+
+    fun setIntervalMin(ctx: Context, mins: Int) {
+        val v = if (mins in INTERVAL_OPTIONS) mins else DEFAULT_INTERVAL_MIN
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_INTERVAL_MIN, v).apply()
+        } catch (e: Exception) {
+        }
+        if (isEnabled(ctx)) schedule(ctx)
+    }
 
     fun isEnabled(ctx: Context): Boolean {
         return try {
@@ -65,8 +87,9 @@ object NewPostAlerts {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = pending(ctx)
             am.cancel(pi)
-            val first = System.currentTimeMillis() + INTERVAL
-            am.setInexactRepeating(AlarmManager.RTC_WAKEUP, first, INTERVAL, pi)
+            val interval = intervalMin(ctx).toLong() * 60L * 1000L
+            val first = System.currentTimeMillis() + interval
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, first, pi)
         } catch (e: Exception) {
         }
     }
@@ -101,6 +124,10 @@ class NewPostReceiver : BroadcastReceiver() {
                 checkNow(context)
             } catch (e: Exception) {
             } finally {
+                try {
+                    NewPostAlerts.schedule(context)
+                } catch (e: Exception) {
+                }
                 try {
                     pending.finish()
                 } catch (e: Exception) {
