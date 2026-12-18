@@ -10,6 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.Calendar
 
 data class Member(val id: String, val name: String, val klass: String, val role: String, val banned: Boolean, val uid: String, val birthday: String? = null)
 
@@ -305,7 +306,47 @@ object Wc {
         )
     }
 
-    fun posts(klass: String, board: String?): List<Post> {
+    // Names of classmates whose birthday is today (month and day only, the year is ignored).
+// Returns an empty list if the birthday column has not been added yet.
+fun birthdaysToday(klass: String): List<String> {
+val c = Calendar.getInstance()
+val mm = c.get(Calendar.MONTH) + 1
+val dd = c.get(Calendar.DAY_OF_MONTH)
+val md = (if (mm < 10) "0" + mm else "" + mm) + "-" + (if (dd < 10) "0" + dd else "" + dd)
+val enc = URLEncoder.encode("eq.$klass", "UTF-8")
+val arr = try {
+JSONArray(call("GET", "/rest/v1/members?select=name,birthday&class=$enc&limit=200"))
+} catch (ex: Exception) {
+return emptyList()
+}
+val names = ArrayList<String>()
+for (i in 0 until arr.length()) {
+val m = arr.optJSONObject(i) ?: continue
+if (m.isNull("birthday")) continue
+val raw = m.optString("birthday", "").trim()
+if (raw.isEmpty()) continue
+val parts = raw.split("-")
+var bm = ""
+var bd = ""
+if (parts.size >= 3) {
+bm = parts[1]
+bd = parts[2].take(2)
+} else if (parts.size == 2) {
+bm = parts[0]
+bd = parts[1].take(2)
+} else {
+continue
+}
+val key = bm.padStart(2, '0') + "-" + bd.padStart(2, '0')
+if (key == md) {
+val n = m.optString("name", "")
+if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+}
+}
+return names
+}
+
+fun posts(klass: String, board: String?): List<Post> {
         val enc = URLEncoder.encode("eq.$klass", "UTF-8")
         var path = "/rest/v1/posts?select=id,board,body,author,uid,pinned,created_at,due_date,due_time,tag," +
             "file_url,file_name,reactions(uid,emoji),post_done(name,uid),poll_options,post_votes(uid,choice)" +
@@ -892,3 +933,4 @@ object Wc {
         call("DELETE", "/rest/v1/roles?name=eq." + e(name), null, "return=minimal")
     }
 }
+
