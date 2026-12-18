@@ -179,6 +179,7 @@ class DueReceiver : BroadcastReceiver() {
         try {
             if (intent == null) return
             if (!DueReminders.isEnabled(context)) return
+if (QuietHours.inQuiet(context)) return
             val postId = intent.getStringExtra("post_id") ?: return
             val body = intent.getStringExtra("body") ?: ""
             val kind = intent.getIntExtra("kind", 0)

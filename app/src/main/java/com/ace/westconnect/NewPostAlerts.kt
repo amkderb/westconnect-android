@@ -138,6 +138,7 @@ class NewPostReceiver : BroadcastReceiver() {
 
     private fun checkNow(context: Context) {
         if (!NewPostAlerts.isEnabled(context)) return
+if (QuietHours.inQuiet(context)) return
         if (!Wc.restoreSession(context)) return
         val prefs = context.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE)
         val klass = prefs.getString("member_class", "") ?: ""
