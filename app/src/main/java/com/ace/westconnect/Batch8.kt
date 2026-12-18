@@ -795,13 +795,47 @@ object ScheduledStore {
         return PendingIntent.getBroadcast(ctx, id.hashCode(), intent, flags)
     }
 
-    fun schedule(ctx: Context, id: String, at: Long) {
+    fun canExact(ctx: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                am.canScheduleExactAlarms()
+            } else {
+                true
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun openExactSettings(ctx: Context) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val intent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    .setData(Uri.parse("package:" + ctx.packageName))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(intent)
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    fun schedule(ctx: Context, id: String, at: Long): Boolean {
         try {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = alarmPending(ctx, id)
             am.cancel(pi)
+            if (canExact(ctx)) {
+                try {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                    return true
+                } catch (e: Exception) {
+                }
+            }
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            return false
         } catch (e: Exception) {
+            return false
         }
     }
 

@@ -64,6 +64,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 
 class DmUiState {
     var subjects by mutableStateOf<List<Subject>>(emptyList())
@@ -283,6 +284,13 @@ fun DmThreadScreen(
     var replyTo by remember { mutableStateOf<DmMessage?>(null) }
     var reactions by remember { mutableStateOf<List<MsgReaction>>(emptyList()) }
     var pending by remember { mutableStateOf<List<ScheduledMsg>>(emptyList()) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
     var typingOther by remember { mutableStateOf(false) }
     var typingDisabled by remember { mutableStateOf(false) }
     var lastTypingAt by remember { mutableStateOf(0L) }
@@ -314,6 +322,7 @@ fun DmThreadScreen(
 
     LaunchedEffect(subject.id) {
         pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
+        for (p in pending) ScheduledStore.schedule(ctx, p.id, p.at)
         var first = true
         while (true) {
             try {
@@ -481,6 +490,41 @@ fun DmThreadScreen(
         }
     }
 
+    fun finishSchedule(y: Int, mo: Int, d: Int, hh: Int, mm: Int, ss: Int) {
+        val msgText = draft.trim()
+        if (msgText.isEmpty()) {
+            note = "Type the message first"
+            return
+        }
+        val cal = java.util.Calendar.getInstance()
+        cal.set(y, mo, d, hh, mm, ss)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        val at = cal.timeInMillis
+        if (at <= System.currentTimeMillis()) {
+            note = "Pick a time in the future"
+            return
+        }
+        val exact = ScheduledStore.canExact(ctx)
+        val item = ScheduledMsg(
+            id = java.util.UUID.randomUUID().toString(),
+            subjectId = subject.id, subjectName = subject.name,
+            helperName = subject.helperName, senderName = me.name,
+            body = dmProfanity(msgText).first, at = at
+        )
+        ScheduledStore.add(ctx, item)
+        draft = ""
+        pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
+        if (exact) {
+            note = null
+        } else {
+            note = "Exact alarms are off, so it may be a few minutes late"
+            if (DmPrefs.readState(ctx, "exact_alarm_asked").isEmpty()) {
+                DmPrefs.writeState(ctx, "exact_alarm_asked", "1")
+                ScheduledStore.openExactSettings(ctx)
+            }
+        }
+    }
+
     fun scheduleDraft() {
         val text = draft.trim()
         if (text.isEmpty()) {
@@ -499,24 +543,21 @@ fun DmThreadScreen(
         val nowCal = java.util.Calendar.getInstance()
         val dp = android.app.DatePickerDialog(act, { _, y, mo, d ->
             val tp = android.app.TimePickerDialog(act, { _, hh, mm ->
-                val cal = java.util.Calendar.getInstance()
-                cal.set(y, mo, d, hh, mm, 0)
-                cal.set(java.util.Calendar.MILLISECOND, 0)
-                val at = cal.timeInMillis
-                if (at <= System.currentTimeMillis()) {
-                    note = "Pick a time in the future"
-                } else {
-                    val item = ScheduledMsg(
-                        id = java.util.UUID.randomUUID().toString(),
-                        subjectId = subject.id, subjectName = subject.name,
-                        helperName = subject.helperName, senderName = me.name,
-                        body = dmProfanity(text).first, at = at
-                    )
-                    ScheduledStore.add(ctx, item)
-                    draft = ""
-                    pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
-                    note = null
-                }
+                val secInput = android.widget.EditText(act)
+                secInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                secInput.filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+                secInput.hint = "00"
+                secInput.setText("00")
+                val secDialog = android.app.AlertDialog.Builder(act)
+                    .setTitle("Seconds (0-59)")
+                    .setView(secInput)
+                    .setPositiveButton("Schedule") { _, _ ->
+                        val ss = (secInput.text?.toString()?.trim()?.toIntOrNull() ?: 0).coerceIn(0, 59)
+                        finishSchedule(y, mo, d, hh, mm, ss)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .create()
+                secDialog.show()
             }, nowCal.get(java.util.Calendar.HOUR_OF_DAY), nowCal.get(java.util.Calendar.MINUTE), true)
             tp.show()
         }, nowCal.get(java.util.Calendar.YEAR), nowCal.get(java.util.Calendar.MONTH), nowCal.get(java.util.Calendar.DAY_OF_MONTH))
@@ -896,8 +937,11 @@ fun DmThreadScreen(
                         val maxBubble = maxWidth * 0.8f
                         Column(modifier = Modifier.align(Alignment.TopEnd), horizontalAlignment = Alignment.End) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                val leftMs = s.at - nowMs
                                 Text(
-                                    "Scheduled \u00b7 " + dmWhen(s.at), color = pal.dim, fontSize = 9.5.sp,
+                                    if (leftMs > 0L) "Sends in " + dmCountdown(leftMs) else "Sending\u2026",
+                                    color = if (leftMs > 0L) pal.dim else pal.accentText,
+                                    fontSize = 9.5.sp,
                                     modifier = Modifier.padding(end = 4.dp)
                                 )
                                 Box(
@@ -1486,4 +1530,12 @@ fun DmPostPickerSheet(
             }
         }
     }
+}
+
+fun dmCountdown(ms: Long): String {
+    val total = if (ms <= 0L) 0L else (ms + 999L) / 1000L
+    val h = total / 3600L
+    val m = (total % 3600L) / 60L
+    val s = total % 60L
+    return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
 }
