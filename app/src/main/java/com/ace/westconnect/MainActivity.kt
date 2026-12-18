@@ -243,6 +243,13 @@ override fun onCreate(savedInstanceState: Bundle?) {
 super.onCreate(savedInstanceState)
 try { Wc.attach(applicationContext) } catch (e: Exception) { }
 setContent {
+val crashCtx = LocalContext.current
+var crashText by remember { mutableStateOf(CrashLog.read(crashCtx)) }
+val shownCrash = crashText
+if (shownCrash != null) {
+CrashScreen(text = shownCrash, onDone = { CrashLog.clear(crashCtx); crashText = null })
+return@setContent
+}
 val ctx = LocalContext.current
 val prefs = remember { ctx.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE) }
 val configuration = LocalConfiguration.current
