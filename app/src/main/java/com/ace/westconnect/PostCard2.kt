@@ -44,20 +44,39 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+class PostCard2Actions(
+val onReact: (String) -> Unit,
+val onDone: () -> Unit,
+val onComments: () -> Unit,
+val onDelete: () -> Unit,
+val onVote: (Int) -> Unit,
+val canPin: Boolean = false,
+val onPin: () -> Unit = {},
+val onSave: () -> Unit = {},
+val onEdit: () -> Unit = {},
+val onShowReactions: (String) -> Unit = {},
+val onShowDone: () -> Unit = {}
+)
+
 @Composable
 fun PostCard2(
 pal: WcPalette, scale: Float,
 p: Post, me: Member,
-onReact: (String) -> Unit, onDone: () -> Unit,
-onComments: () -> Unit, onDelete: () -> Unit,
-onVote: (Int) -> Unit,
-canPin: Boolean = false, onPin: () -> Unit = {},
-isNew: Boolean = false, saved: Boolean = false, onSave: () -> Unit = {},
-onEdit: () -> Unit = {},
-onShowReactions: (String) -> Unit = {},
-onShowDone: () -> Unit = {}
+actions: PostCard2Actions,
+isNew: Boolean = false, saved: Boolean = false
 ) {
 val ts = scale
+val onReact = actions.onReact
+val onDone = actions.onDone
+val onComments = actions.onComments
+val onDelete = actions.onDelete
+val onVote = actions.onVote
+val canPin = actions.canPin
+val onPin = actions.onPin
+val onSave = actions.onSave
+val onEdit = actions.onEdit
+val onShowReactions = actions.onShowReactions
+val onShowDone = actions.onShowDone
 val ctx = LocalContext.current
 Column(
 modifier = Modifier
