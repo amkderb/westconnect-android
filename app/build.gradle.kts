@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.ace.westconnect"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.ace.westconnect2"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 35
-        versionName = "1.9"
+        targetSdk = 35
+        versionCode = 40
+        versionName = "2.0"
     }
 
     signingConfigs {
@@ -24,12 +24,26 @@ android {
             enableV1Signing = true
             enableV2Signing = true
         }
+        create("upload") {
+            storeFile = rootProject.file("westconnect-upload.p12")
+            storePassword = "westconnect"
+            keyAlias = "westconnect-upload"
+            keyPassword = "westconnect"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
     }
 
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("fixed")
         }
+        release {
+            signingConfig = signingConfigs.getByName("upload")
+        }
+    }
+
+    bundle {
     }
 
     buildFeatures {
