@@ -59,6 +59,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -239,6 +245,7 @@ val BOARDS = listOf(
 "general" to "General",
 "due" to "Due"
 )
+val BOARD_TABS = listOf("all" to "All") + BOARDS
 class LookPrefs(
 val theme: String, val accent: String, val textSize: String,
 val bold: Boolean, val bigButtons: Boolean, val highContrast: Boolean,
@@ -496,7 +503,7 @@ val prefs = remember { appCtx.getSharedPreferences("westconnect_prefs", Context.
 var member by remember { mutableStateOf<Member?>(null) }
 var roles by remember { mutableStateOf<List<Role>>(emptyList()) }
 var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
-var board by remember { mutableStateOf("announcements") }
+var board by remember { mutableStateOf("all") }
 var busy by remember { mutableStateOf(false) }
 var note by remember { mutableStateOf<String?>(null) }
 var name by remember { mutableStateOf("") }
@@ -550,6 +557,8 @@ var quietFrom by remember { mutableStateOf(QuietHours.fromHour(appCtx)) }
 var quietTo by remember { mutableStateOf(QuietHours.toHour(appCtx)) }
 var tab by remember { mutableStateOf("board") }
 var searchOpen by remember { mutableStateOf(false) }
+var sortMenu by remember { mutableStateOf(false) }
+var commentCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 var showMembers by remember { mutableStateOf(false) }
 var subjectStart by remember { mutableStateOf<Subject?>(null) }
 var subjectsUnread by remember { mutableStateOf(0) }
@@ -578,6 +587,9 @@ note = "Could not attach that photo (5 MB max)"
 } else {
 val url = withContext(Dispatchers.IO) { Wc.uploadAttachment(picked.bytes, picked.name, picked.mime, who.klass) }
 withContext(Dispatchers.IO) { Wc.addComment(postId, who.name, "handed in", url, picked.name) }
+val handInCounts = HashMap(commentCounts)
+handInCounts[postId] = (handInCounts[postId] ?: 0) + 1
+commentCounts = handInCounts
 note = "Handed in \u2713"
 val cs = withContext(Dispatchers.IO) { Wc.comments(postId) }
 if (namesIsDone) doneHandins = cs.filter { it.fileUrl != null && it.body.trim().lowercase().startsWith("handed in") }
@@ -670,7 +682,8 @@ pendingPosts = PendingStore.read(appCtx)
 if (changed) {
 offlineNote = null
 try {
-val fresh = withContext(Dispatchers.IO) { Wc.posts(who.klass, if (tab == "calendar") "due" else board) }
+val fbNow = if (tab == "calendar") "due" else board
+val fresh = withContext(Dispatchers.IO) { Wc.posts(who.klass, if (fbNow == "all") null else fbNow) }
 posts = fresh
 } catch (e: Exception) {
 }
@@ -686,10 +699,11 @@ val cacheKey = "posts_cache_" + m.klass + "_" + fb
 val cacheTimeKey = "posts_cache_time_" + m.klass + "_" + fb
 scope.launch {
 try {
-val loaded = withContext(Dispatchers.IO) { Wc.posts(m.klass, fb) }
+val loaded = withContext(Dispatchers.IO) { Wc.posts(m.klass, if (fb == "all") null else fb) }
 posts = loaded
 note = null
 offlineNote = null
+commentCounts = withContext(Dispatchers.IO) { wcCommentCounts(loaded.map { it.id }) }
 try {
 prefs.edit()
 .putString(cacheKey, Wc.postsToJson(loaded))
@@ -707,6 +721,19 @@ if (p.created.isNotEmpty() && p.created > old) fresh.add(p.id)
 }
 }
 newIds = fresh
+if (fb == "all") {
+val ed = prefs.edit()
+for (p in loaded) {
+if (p.board.isNotEmpty() && p.board != "due" && p.created.isNotEmpty()) {
+val seenKey = "seen_board_" + p.board
+val cur = try { prefs.getString(seenKey, null) } catch (ce: Exception) { null }
+if (cur == null || p.created > cur) ed.putString(seenKey, p.created)
+}
+}
+if (newest != null && (old == null || newest > old)) ed.putString(markerKey, newest)
+ed.apply()
+boardDots = emptySet()
+} else {
 if (newest != null && (old == null || newest > old)) {
 prefs.edit().putString(markerKey, newest).apply()
 }
@@ -718,11 +745,12 @@ if (seen != null && p.created > seen) dots.add(p.board)
 }
 }
 boardDots = dots
+}
 if (DueReminders.isEnabled(appCtx)) {
 withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, loaded) }
 }
 try {
-DueWidgetCache.write(appCtx, m.klass, fb, loaded)
+DueWidgetCache.write(appCtx, m.klass, if (fb == "all") "due" else fb, loaded)
 DueWidget.refresh(appCtx)
 } catch (e: Exception) {
 }
@@ -1053,6 +1081,7 @@ BackHandler(enabled = tab == "board" && (savedOnly || searchOpen)) {
 savedOnly = false
 searchOpen = false
 query = ""
+tagFilter = null
 }
 Column(modifier = Modifier.fillMaxSize()) {
 WcTopBar(
@@ -1066,36 +1095,52 @@ onBell = { selectTab("chats") }
 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
 if (tab == "board") {
 Column(modifier = Modifier.fillMaxSize()) {
-Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
 val examNow = remember(studyTick, m.klass) { Batch6Store.soonestExam(appCtx, m.klass) }
 val lessonNow = remember(studyTick, m.klass) { Batch6Store.nextLessonToday(appCtx, m.klass) }
-if (examNow != null || lessonNow != null) {
+if (birthdayNames.isNotEmpty() || examNow != null || lessonNow != null) {
 Row(
-modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-horizontalArrangement = Arrangement.spacedBy(8.dp),
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+horizontalArrangement = Arrangement.spacedBy(6.dp),
 verticalAlignment = Alignment.CenterVertically
 ) {
+if (birthdayNames.isNotEmpty()) {
+Box(
+modifier = Modifier
+.background(pal.accent.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+.padding(horizontal = 9.dp, vertical = 3.dp)
+) {
+Text(
+"\uD83C\uDF82 " + birthdayNames.joinToString(" & "),
+color = pal.accentText,
+fontSize = 10.5.sp,
+fontWeight = FontWeight.SemiBold,
+maxLines = 1
+)
+}
+}
 if (examNow != null) {
 val eNow = examNow
 Box(
 modifier = Modifier
 .background(pal.accent.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
 .border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-.padding(horizontal = 10.dp, vertical = 5.dp)
-) { Text(examChipText(eNow), color = pal.accentText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold) }
+.padding(horizontal = 9.dp, vertical = 3.dp)
+) { Text(examChipText(eNow), color = pal.accentText, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 if (lessonNow != null) {
-Text("Today: " + lessonNow, color = pal.dim, fontSize = 11.5.sp)
+Text("Today: " + lessonNow, color = pal.dim, fontSize = 10.5.sp, maxLines = 1)
 }
 }
-Spacer(Modifier.height(8.dp))
+Spacer(Modifier.height(6.dp))
 }
 Row(
 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
 .padding(horizontal = 12.dp),
-horizontalArrangement = Arrangement.spacedBy(8.dp)
+horizontalArrangement = Arrangement.spacedBy(6.dp)
 ) {
-BOARDS.forEach { (id, label) ->
+BOARD_TABS.forEach { (id, label) ->
 val on = !savedOnly && id == board
 val hasDot = id in boardDots
 Box(
@@ -1118,11 +1163,11 @@ searchOpen = false
 if (id == "due" && dueReminders) askNotifOnce()
 load(m, id)
 }
-.padding(horizontal = 14.dp, vertical = 8.dp)
+.padding(horizontal = 11.dp, vertical = 6.dp)
 ) {
 Row(verticalAlignment = Alignment.CenterVertically) {
 Text(label, color = if (on) pal.accentText else pal.dim,
-fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
 if (hasDot) {
 Spacer(Modifier.width(5.dp))
 Box(modifier = Modifier.size(6.dp).background(pal.accent, CircleShape))
@@ -1132,7 +1177,7 @@ Box(modifier = Modifier.size(6.dp).background(pal.accent, CircleShape))
 }
 }
 if (savedOnly) {
-Spacer(Modifier.height(8.dp))
+Spacer(Modifier.height(6.dp))
 Row(
 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
 verticalAlignment = Alignment.CenterVertically
@@ -1147,98 +1192,101 @@ modifier = Modifier
 .background(pal.strongBg, RoundedCornerShape(12.dp))
 .border(1.dp, pal.line, RoundedCornerShape(12.dp))
 .clickable { savedOnly = false }
-.padding(horizontal = 10.dp, vertical = 6.dp)
+.padding(horizontal = 10.dp, vertical = 5.dp)
 ) {
 Text("Show all", color = pal.txt, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
 }
 }
 }
-if (birthdayNames.isNotEmpty()) {
-Spacer(Modifier.height(8.dp))
-Box(
-modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-.background(pal.accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
-.border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-.padding(horizontal = 12.dp, vertical = 8.dp)
-) {
-Text(
-"Happy birthday, " + birthdayNames.joinToString(" & ") + "!",
-color = pal.accentText,
-fontSize = 12.5.sp,
-fontWeight = FontWeight.SemiBold
-)
-}
-}
-Spacer(Modifier.height(8.dp))
+Spacer(Modifier.height(6.dp))
 Row(
-modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
 verticalAlignment = Alignment.CenterVertically
 ) {
-Box(
-modifier = Modifier
-.background(if (searchOpen) pal.accent.copy(alpha = 0.18f) else pal.chipBg, RoundedCornerShape(999.dp))
-.border(1.dp, if (searchOpen) pal.accent.copy(alpha = 0.5f) else pal.line, RoundedCornerShape(999.dp))
-.clickable {
 if (searchOpen) {
-searchOpen = false
-query = ""
-tagFilter = null
-} else {
-searchOpen = true
-}
-}
-.padding(horizontal = 12.dp, vertical = 8.dp)
-) {
-Text("Search", color = if (searchOpen) pal.accentText else pal.dim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-}
-if (searchOpen) {
-Spacer(Modifier.width(8.dp))
 OutlinedTextField(
 value = query,
-onValueChange = { query = it.take(60) },
+onValueChange = {
+val v = it.take(60)
+query = v
+if (v.isEmpty()) {
+searchOpen = false
+tagFilter = null
+}
+},
 singleLine = true,
-placeholder = { Text("Search posts", color = pal.dim, fontSize = 13.sp) },
-textStyle = TextStyle(fontSize = 13.5.sp, color = pal.txt),
+placeholder = { Text("Search posts", color = pal.dim, fontSize = 12.5.sp) },
+textStyle = TextStyle(fontSize = 13.sp, color = pal.txt),
 trailingIcon = {
-if (query.isNotEmpty()) {
 Text(
 "\u00d7",
 color = pal.dim,
-fontSize = 20.sp,
+fontSize = 18.sp,
 fontWeight = FontWeight.Bold,
 modifier = Modifier
-.clickable { query = "" }
-.padding(horizontal = 10.dp, vertical = 4.dp)
-)
+.clickable {
+query = ""
+searchOpen = false
+tagFilter = null
 }
+.padding(horizontal = 8.dp, vertical = 2.dp)
+)
 },
 modifier = Modifier.weight(1f),
-shape = RoundedCornerShape(14.dp),
+shape = RoundedCornerShape(12.dp),
 colors = outlinedColors(pal)
 )
 } else {
+Box(
+modifier = Modifier
+.size(34.dp)
+.background(pal.chipBg, RoundedCornerShape(10.dp))
+.border(1.dp, pal.line, RoundedCornerShape(10.dp))
+.clickable { searchOpen = true },
+contentAlignment = Alignment.Center
+) {
+Icon(imageVector = Icons.Filled.Search, contentDescription = "Search", tint = pal.txt, modifier = Modifier.size(17.dp))
+}
 Spacer(Modifier.weight(1f))
 }
-Spacer(Modifier.width(8.dp))
-val sortLabel = when (sortMode) {
-1 -> "Due soonest"
-2 -> "Most reactions"
-else -> "Newest"
+Spacer(Modifier.width(6.dp))
+Box {
+Box(
+modifier = Modifier
+.size(34.dp)
+.background(if (sortMode != 0) pal.accent.copy(alpha = 0.18f) else pal.chipBg, RoundedCornerShape(10.dp))
+.border(1.dp, if (sortMode != 0) pal.accent.copy(alpha = 0.5f) else pal.line, RoundedCornerShape(10.dp))
+.clickable { sortMenu = true },
+contentAlignment = Alignment.Center
+) {
+Icon(imageVector = Icons.Filled.Sort, contentDescription = "Sort", tint = if (sortMode != 0) pal.accentText else pal.txt, modifier = Modifier.size(17.dp))
 }
-Chip(
-pal = pal,
-text = sortLabel,
-on = false,
-onClick = { sortMode = (sortMode + 1) % 3 },
-scale = scale
+DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+val sortOptions = listOf("Newest", "Due soonest", "Most reactions")
+sortOptions.forEachIndexed { idx, label ->
+DropdownMenuItem(
+text = {
+Text(
+if (idx == sortMode) label + " \u2713" else label,
+color = if (idx == sortMode) pal.accentText else pal.txt,
+fontSize = 13.sp
 )
+},
+onClick = {
+sortMode = idx
+sortMenu = false
+}
+)
+}
+}
+}
 }
 val presentTags = posts.mapNotNull { it.tag?.trim()?.lowercase() }.filter { it.isNotEmpty() }.distinct().sorted()
 if (searchOpen && (presentTags.isNotEmpty() || tagFilter != null)) {
-Spacer(Modifier.height(8.dp))
+Spacer(Modifier.height(6.dp))
 Row(
-modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-horizontalArrangement = Arrangement.spacedBy(6.dp),
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+horizontalArrangement = Arrangement.spacedBy(5.dp),
 verticalAlignment = Alignment.CenterVertically
 ) {
 presentTags.forEach { t ->
@@ -1247,7 +1295,7 @@ pal = pal,
 text = t,
 on = tagFilter == t,
 onClick = { tagFilter = if (tagFilter == t) null else t },
-scale = scale
+scale = 0.85f
 )
 }
 }
@@ -1289,7 +1337,7 @@ else -> compareByDescending<Post> { it.pinned }
 }
 )
 val canPinPosts = hasPerm(m, roles, "pin_posts")
-val boardPending = pendingPosts.filter { it.klass == m.klass && (if (board == "due" || board == "calendar") it.due != null else it.board == board) }
+val boardPending = pendingPosts.filter { it.klass == m.klass && (if (board == "due" || board == "calendar") it.due != null else if (board == "all") true else it.board == board) }
 Box(modifier = Modifier.fillMaxSize()) {
 PullToRefreshBox(
 isRefreshing = refreshing,
@@ -1313,6 +1361,7 @@ p = p, me = m,
 isNew = p.id in newIds,
 saved = p.id in savedIds,
 streak = streakNow,
+commentCount = commentCounts[p.id] ?: 0,
 actions = PostCard2Actions(
 onSave = {
 val next = savedIds.toMutableSet()
@@ -1465,7 +1514,7 @@ note = "Couldn't restore"
 }
 }
 if (tab == "chats") {
-DmInboxScreen(
+DmInboxTight(
 pal = pal, scale = scale,
 me = m,
 initialOpen = subjectStart,
@@ -1502,7 +1551,6 @@ if (tab == "more") {
 MoreScreen(
 pal = pal,
 scale = scale,
-name = m.name,
 klass = m.klass,
 savedCount = savedIds.size,
 points = classPoints,
@@ -1539,7 +1587,7 @@ onClick = {
 composerError = null
 editingPost = null
 composerBridge = ComposerBridge()
-composerDraft = readComposerDraft(prefs, if (board == "due") "general" else board)
+composerDraft = readComposerDraft(prefs, if (board == "due" || board == "all") "general" else board)
 showComposer = true
 }
 )
@@ -1567,6 +1615,9 @@ if (text.isNotEmpty()) {
 scope.launch {
 try {
 withContext(Dispatchers.IO) { Wc.addComment(cm.id, m.name, text) }
+val sentCounts = HashMap(commentCounts)
+sentCounts[cm.id] = (sentCounts[cm.id] ?: 0) + 1
+commentCounts = sentCounts
 commentDraft = ""
 comments = withContext(Dispatchers.IO) { Wc.comments(cm.id) }
 } catch (e: Exception) {
@@ -1580,6 +1631,9 @@ scope.launch {
 try {
 val url = withContext(Dispatchers.IO) { Wc.uploadAttachment(vf.bytes, vf.name, vf.mime, m.klass) }
 withContext(Dispatchers.IO) { Wc.addComment(cm.id, m.name, "voice note", url, vf.name) }
+val voiceCounts = HashMap(commentCounts)
+voiceCounts[cm.id] = (voiceCounts[cm.id] ?: 0) + 1
+commentCounts = voiceCounts
 comments = withContext(Dispatchers.IO) { Wc.comments(cm.id) }
 } catch (e: Exception) {
 note = "Could not send voice note: " + e.message
@@ -1626,7 +1680,7 @@ onClose = { showBirthdayPrompt = false }
 )
 }
 if (showComposer) {
-val composerTarget = if (board == "due" || board == "calendar") "general" else board
+val composerTarget = if (board == "due" || board == "calendar" || board == "all") "general" else board
 ComposerV2(
 pal = pal,
 klass = m.klass,
@@ -1804,9 +1858,11 @@ showComposer = false
 composerBusy = false
 composerError = null
 posts = emptyList()
-board = "announcements"
+board = "all"
 query = ""
 tagFilter = null
+commentCounts = emptyMap()
+sortMenu = false
 sortMode = 0
 editingPost = null
 undoPost = null
@@ -2330,4 +2386,3 @@ contentAlignment = Alignment.Center
 }
 }
 }
-
