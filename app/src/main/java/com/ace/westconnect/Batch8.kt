@@ -724,6 +724,15 @@ object SubjectAlerts {
 object ScheduledStore {
     private const val PREFS = "westconnect_scheduled_msgs"
     private const val KEY = "list"
+    private val sendingIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun isSending(id: String): Boolean = sendingIds.contains(id)
+
+    fun claim(id: String): Boolean = sendingIds.add(id)
+
+    fun release(id: String) {
+        sendingIds.remove(id)
+    }
 
     fun list(ctx: Context): List<ScheduledMsg> {
         return try {
@@ -783,6 +792,7 @@ object ScheduledStore {
         val items = list(ctx).filter { it.id != id }
         save(ctx, items)
         cancelAlarm(ctx, id)
+        sendingIds.remove(id)
     }
 
     fun byId(ctx: Context, id: String): ScheduledMsg? = list(ctx).firstOrNull { it.id == id }
@@ -825,6 +835,17 @@ object ScheduledStore {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = alarmPending(ctx, id)
             am.cancel(pi)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                try {
+                    val show = PendingIntent.getActivity(
+                        ctx, 0, Intent(ctx, MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+                    return true
+                } catch (e: Exception) {
+                }
+            }
             if (canExact(ctx)) {
                 try {
                     am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -848,32 +869,75 @@ object ScheduledStore {
     }
 }
 
+object ScheduledSender {
+    private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
+    private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
+
+    private fun postOnce(token: String, msg: ScheduledMsg): Int {
+        val row = JSONObject()
+            .put("subject_id", msg.subjectId)
+            .put("body", msg.body)
+            .put("sender_name", msg.senderName)
+        val conn = URL(BASE + "/rest/v1/messages").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 15000
+        conn.readTimeout = 20000
+        conn.setRequestProperty("apikey", KEY)
+        conn.setRequestProperty("Accept", "application/json")
+        if (token.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token)
+        conn.setRequestProperty("Prefer", "return=representation")
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(row.toString().toByteArray()) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        try {
+            stream?.bufferedReader()?.use { it.readText() }
+        } catch (e: Exception) {
+        }
+        return code
+    }
+
+    fun send(ctx: Context, msg: ScheduledMsg): Boolean {
+        if (ScheduledStore.byId(ctx, msg.id) == null) return false
+        if (!ScheduledStore.claim(msg.id)) return false
+        var ok = false
+        try {
+            if (!Wc.restoreSession(ctx)) return false
+            val code = postOnce(Wc.token ?: "", msg)
+            if (code in 200..299) {
+                ok = true
+            } else if (code == 401 || code == 403) {
+                if (Wc.refreshSession(ctx)) {
+                    val retry = postOnce(Wc.token ?: "", msg)
+                    if (retry in 200..299) ok = true
+                }
+            }
+        } catch (e: Exception) {
+        } finally {
+            if (ok) {
+                ScheduledStore.remove(ctx, msg.id)
+            } else {
+                ScheduledStore.release(msg.id)
+            }
+        }
+        return ok
+    }
+}
+
 class SubjectAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val id = intent?.getStringExtra("id") ?: return
         if (intent?.action != ACTION_SEND) return
+        if (ScheduledStore.isSending(id)) return
         val pending = goAsync()
+        val appCtx = context.applicationContext
         Thread {
-            var ok = false
             try {
-                val msg = ScheduledStore.byId(context, id)
-                if (msg != null && Wc.restoreSession(context)) {
-                    try {
-                        SubjectsApi.sendMessage(msg.subjectId, msg.body, msg.senderName)
-                        ok = true
-                    } catch (e: Exception) {
-                        if (Wc.refreshSession(context)) {
-                            SubjectsApi.sendMessage(msg.subjectId, msg.body, msg.senderName)
-                            ok = true
-                        }
-                    }
-                }
+                val msg = ScheduledStore.byId(appCtx, id)
+                if (msg != null) ScheduledSender.send(appCtx, msg)
             } catch (e: Exception) {
             } finally {
-                try {
-                    if (ok) ScheduledStore.remove(context, id)
-                } catch (e: Exception) {
-                }
                 try {
                     pending.finish()
                 } catch (e: Exception) {
@@ -1001,3 +1065,4 @@ fun dmHighlight(text: String, query: String, pal: WcPalette): AnnotatedString {
         AnnotatedString(text)
     }
 }
+
