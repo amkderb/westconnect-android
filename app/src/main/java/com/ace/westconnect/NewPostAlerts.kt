@@ -10,6 +10,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import org.json.JSONObject
+import java.time.Instant
 
 object NewPostAlerts {
     const val CHANNEL_ID = "westconnect_posts"
@@ -18,6 +20,7 @@ object NewPostAlerts {
     private const val KEY_ENABLED = "new_post_alerts"
     private const val KEY_LAST_NOTIFIED = "new_post_last_notified"
     private const val KEY_CLASS = "member_class"
+    const val KEY_DM_LAST_CHECK = "dm_last_check_ms"
     const val KEY_INTERVAL_MIN = "newpost_interval_min"
     const val DEFAULT_INTERVAL_MIN = 30
     val INTERVAL_OPTIONS = listOf(30, 15, 10, 5, 2)
@@ -100,10 +103,15 @@ object NewPostAlerts {
             am.cancel(pending(ctx))
         } catch (e: Exception) {
         }
+        try {
+            WcBadge.clear(ctx)
+        } catch (e: Exception) {
+        }
     }
 
     fun onSignedIn(ctx: Context) {
         if (isEnabled(ctx)) schedule(ctx)
+        WcBadge.refreshFromLocalAsync(ctx)
     }
 
     fun seenMarker(ctx: Context, board: String): String? {
@@ -136,14 +144,17 @@ class NewPostReceiver : BroadcastReceiver() {
         }.start()
     }
 
-    private fun checkNow(context: Context) {
-        if (!NewPostAlerts.isEnabled(context)) return
-        if (!Wc.restoreSession(context)) return
-        val prefs = context.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE)
-        val klass = prefs.getString("member_class", "") ?: ""
-        if (klass.isEmpty()) return
+    private fun isoMillis(iso: String): Long {
+        if (iso.isEmpty()) return 0L
+        return try {
+            Instant.parse(iso).toEpochMilli()
+        } catch (e: Exception) {
+            0L
+        }
+    }
 
-        val posts = try {
+    private fun fetchPosts(context: Context, klass: String): List<Post> {
+        return try {
             Wc.posts(klass, null)
         } catch (e: Exception) {
             try {
@@ -152,6 +163,70 @@ class NewPostReceiver : BroadcastReceiver() {
                 emptyList()
             }
         }
+    }
+
+    private fun fetchSubjects(context: Context, klass: String): List<Subject> {
+        return try {
+            SubjectsApi.subjects(klass)
+        } catch (e: Exception) {
+            try {
+                if (Wc.refreshSession(context)) SubjectsApi.subjects(klass) else emptyList()
+            } catch (e2: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    private fun fetchLastMessages(context: Context, ids: List<String>): Map<String, DmMessage> {
+        if (ids.isEmpty()) return emptyMap()
+        return try {
+            DmApi.lastMessages(ids)
+        } catch (e: Exception) {
+            try {
+                if (Wc.refreshSession(context)) DmApi.lastMessages(ids) else emptyMap()
+            } catch (e2: Exception) {
+                emptyMap()
+            }
+        }
+    }
+
+    private fun notifyDm(context: Context, from: String, subjectName: String, msg: DmMessage, subjectId: String) {
+        try {
+            SubjectAlerts.ensureChannel(context)
+            val body = msg.body.replace("\n", " ").trim()
+            val snippet = if (body.length > 50) body.take(50) else body
+            val line = if (snippet.isEmpty()) subjectName else subjectName + ": " + snippet
+            val tap = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = NotificationCompat.Builder(context, SubjectAlerts.CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setContentTitle("New message from " + from)
+                .setContentText(line)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(line))
+                .setAutoCancel(true)
+                .setContentIntent(tap)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            val nm = NotificationManagerCompat.from(context)
+            if (nm.areNotificationsEnabled()) {
+                val nid = 9100 + ((subjectId.hashCode() and 0x7fffffff) % 700)
+                nm.notify(nid, builder.build())
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun checkNow(context: Context) {
+        if (!NewPostAlerts.isEnabled(context)) return
+        if (!Wc.restoreSession(context)) return
+        val prefs = context.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE)
+        val klass = prefs.getString("member_class", "") ?: ""
+        if (klass.isEmpty()) return
+
+        val posts = fetchPosts(context, klass)
         var newest: Post? = null
         for (p in posts) {
             if (p.created.isEmpty()) continue
@@ -189,8 +264,98 @@ class NewPostReceiver : BroadcastReceiver() {
                 }
             }
         }
+
+        // Cache the newest post time per board so the app can recount the icon badge locally.
+        val boardNewest = JSONObject()
+        for (p in posts) {
+            if (p.board.isEmpty() || p.board == "due" || p.created.isEmpty()) continue
+            val cur = boardNewest.optString(p.board, "")
+            if (cur.isEmpty() || p.created > cur) boardNewest.put(p.board, p.created)
+        }
         try {
-            SubjectAlerts.checkAndNotify(context, klass)
+            prefs.edit().putString(WcBadge.KEY_BOARD_NEWEST, boardNewest.toString()).apply()
+        } catch (e: Exception) {
+        }
+
+        // Direct messages: one query for the latest message in every subject of the class.
+        val subjects = fetchSubjects(context, klass)
+        val last = fetchLastMessages(context, subjects.map { it.id })
+        val dmCache = JSONObject()
+        for (s in subjects) {
+            val m = last[s.id] ?: continue
+            try {
+                dmCache.put(
+                    s.id,
+                    JSONObject().put("id", m.id).put("created", m.created).put("uid", m.senderUid)
+                )
+            } catch (e: Exception) {
+            }
+        }
+        try {
+            prefs.edit().putString(WcBadge.KEY_DM_LAST, dmCache.toString()).apply()
+        } catch (e: Exception) {
+        }
+
+        val quiet = QuietHours.isQuietNow(context)
+        val lastCheck = try {
+            prefs.getLong(NewPostAlerts.KEY_DM_LAST_CHECK, 0L)
+        } catch (e: Exception) {
+            0L
+        }
+        val myUid = Wc.uid ?: ""
+        val myName = prefs.getString("member_name", "") ?: ""
+        for (s in subjects) {
+            val msg = last[s.id] ?: continue
+            if (dmMine(msg)) continue
+            if (DmPrefs.isMuted(context, s.id)) continue
+            val isHelper = (s.helperUid.isNotEmpty() &&
+                (s.helperUid == myUid || Wc.uidAliases.contains(s.helperUid))) ||
+                (s.helperName.trim().isNotEmpty() &&
+                    s.helperName.trim().equals(myName.trim(), ignoreCase = true))
+            if (!isHelper) continue
+            if (!SubjectSeen.unread(context, s.id, msg)) continue
+            if (lastCheck > 0L) {
+                val t = isoMillis(msg.created)
+                if (t > 0L && t <= lastCheck) continue
+            }
+            val key = "subject_notified_" + s.id
+            if (prefs.getString(key, "") == msg.id) continue
+            if (quiet) continue
+            val from = if (msg.senderName.isNotBlank()) msg.senderName
+                else if (s.helperName.isNotBlank()) s.helperName else "helper"
+            notifyDm(context, from, s.name, msg, s.id)
+            try {
+                prefs.edit().putString(key, msg.id).apply()
+            } catch (e: Exception) {
+            }
+        }
+        if (!quiet) {
+            try {
+                prefs.edit().putLong(NewPostAlerts.KEY_DM_LAST_CHECK, System.currentTimeMillis()).apply()
+            } catch (e: Exception) {
+            }
+        }
+
+        // Icon badge: unread boards (same markers the dots use) + unread DM threads.
+        var badge = 0
+        try {
+            val keys = boardNewest.keys()
+            while (keys.hasNext()) {
+                val b = keys.next()
+                val newestCreated = boardNewest.optString(b, "")
+                val seen = NewPostAlerts.seenMarker(context, b) ?: continue
+                if (newestCreated.isNotEmpty() && newestCreated > seen) badge++
+            }
+        } catch (e: Exception) {
+        }
+        for (s in subjects) {
+            try {
+                if (SubjectSeen.unread(context, s.id, last[s.id])) badge++
+            } catch (e: Exception) {
+            }
+        }
+        try {
+            WcBadge.set(context, badge)
         } catch (e: Exception) {
         }
     }

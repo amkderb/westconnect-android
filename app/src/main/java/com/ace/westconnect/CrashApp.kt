@@ -86,6 +86,22 @@ object CrashLog {
 class CrashApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        try {
+            registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+                override fun onActivityStarted(activity: android.app.Activity) {}
+                override fun onActivityResumed(activity: android.app.Activity) {
+                    WcBadge.refreshFromLocalAsync(applicationContext)
+                }
+                override fun onActivityPaused(activity: android.app.Activity) {
+                    WcBadge.refreshFromLocalAsync(applicationContext)
+                }
+                override fun onActivityStopped(activity: android.app.Activity) {}
+                override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+                override fun onActivityDestroyed(activity: android.app.Activity) {}
+            })
+        } catch (e: Throwable) {
+        }
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
