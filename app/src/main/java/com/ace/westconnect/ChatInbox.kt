@@ -1412,6 +1412,7 @@ fontSize = 10.5.sp
 }
 }
 }
+}
 items(pending, key = { "sched_" + it.id }) { s ->
 BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
 val maxBubble = maxWidth * 0.82f
