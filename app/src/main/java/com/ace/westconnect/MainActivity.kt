@@ -46,7 +46,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -343,6 +346,7 @@ else -> DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 ""
 }
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App(
 pal: WcPalette, scale: Float,
@@ -374,6 +378,7 @@ var suName by remember { mutableStateOf("") }
 var suClass by remember { mutableStateOf(CLASSES.first()) }
 var suPass by remember { mutableStateOf("") }
 var suKey by remember { mutableStateOf("") }
+var suBday by remember { mutableStateOf<String?>(null) }
 var recoveryName by remember { mutableStateOf("") }
 var recoveryCode by remember { mutableStateOf<String?>(null) }
 var showComposer by remember { mutableStateOf(false) }
@@ -395,6 +400,16 @@ var dueReminders by remember { mutableStateOf(prefs.getBoolean("due_reminders", 
 var newPostAlerts by remember { mutableStateOf(NewPostAlerts.isEnabled(appCtx)) }
 var newPostInterval by remember { mutableStateOf(NewPostAlerts.intervalMin(appCtx)) }
 var offlineNote by remember { mutableStateOf<String?>(null) }
+var sortMode by remember { mutableStateOf(0) }
+var tagFilter by remember { mutableStateOf<String?>(null) }
+var editingPost by remember { mutableStateOf<Post?>(null) }
+var undoPost by remember { mutableStateOf<Post?>(null) }
+var undoVisible by remember { mutableStateOf(false) }
+var refreshing by remember { mutableStateOf(false) }
+var showBirthdayPrompt by remember { mutableStateOf(false) }
+var namesTitle by remember { mutableStateOf<String?>(null) }
+var namesList by remember { mutableStateOf<List<String>>(emptyList()) }
+var namesLoading by remember { mutableStateOf(false) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
 }
@@ -467,6 +482,8 @@ note = null
 offlineNote = null
 note = "Could not load: " + e.message
 }
+} finally {
+refreshing = false
 }
 }
 }
@@ -486,6 +503,12 @@ LaunchedEffect(resumeTick) {
 if (resumeTick > 0 && refreshOnResume) {
 val who = member
 if (who != null) load(who, board)
+}
+}
+LaunchedEffect(undoPost, undoVisible) {
+if (undoVisible && undoPost != null) {
+delay(5000)
+undoVisible = false
 }
 }
 LaunchedEffect(savedOnly, savedIds) {
@@ -569,6 +592,7 @@ name = suName, onName = { suName = it },
 klass = suClass, onClass = { suClass = it },
 password = suPass, onPassword = { suPass = it },
 passcode = suKey, onPasscode = { suKey = it },
+birthday = suBday, onBirthday = { suBday = it },
 busy = busy, note = note,
 onGo = {
 val cleanName = suName.trim()
@@ -589,6 +613,14 @@ when (res) {
 "not_signed_in" -> note = "Connection lost, try again"
 "" -> note = "Could not create the account"
 else -> {
+val bday = suBday
+if (bday != null) {
+try {
+withContext(Dispatchers.IO) { Wc.setMyBirthday(bday) }
+} catch (e: Exception) {
+}
+}
+prefs.edit().putBoolean("birthday_asked", true).apply()
 recoveryName = cleanName
 recoveryCode = res
 }
@@ -605,6 +637,7 @@ signupMode = false
 note = null
 suPass = ""
 suKey = ""
+suBday = null
 }
 )
 return
@@ -638,6 +671,10 @@ note = "This account is banned"
 } else {
 roles = withContext(Dispatchers.IO) { Wc.loadRoles() }
 member = row
+if (row.birthday.isNullOrBlank() && !prefs.getBoolean("birthday_asked", false)) {
+prefs.edit().putBoolean("birthday_asked", true).apply()
+showBirthdayPrompt = true
+}
 maybeShowTour()
 load(row, board)
 }
@@ -664,6 +701,7 @@ suName = name
 suClass = CLASSES.first()
 suPass = ""
 suKey = ""
+suBday = null
 }
 )
 return
@@ -689,7 +727,7 @@ Box(
 modifier = Modifier
 .background(pal.strongBg, RoundedCornerShape(14.dp))
 .border(1.dp, pal.line, RoundedCornerShape(14.dp))
-.clickable { composerError = null; showComposer = true }
+.clickable { composerError = null; editingPost = null; showComposer = true }
 .padding(horizontal = 14.dp, vertical = 9.dp)
 ) {
 Text("Post", color = pal.txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -742,6 +780,7 @@ RoundedCornerShape(999.dp)
 savedOnly = false
 board = id
 query = ""
+tagFilter = null
 if (id == "due" && dueReminders) askNotifOnce()
 load(m, id)
 }
@@ -800,10 +839,42 @@ modifier = Modifier
 )
 }
 },
-modifier = Modifier.fillMaxWidth(),
+modifier = Modifier.weight(1f),
 shape = RoundedCornerShape(14.dp),
 colors = outlinedColors(pal)
 )
+Spacer(Modifier.width(8.dp))
+val sortLabel = when (sortMode) {
+1 -> "Due soonest"
+2 -> "Most reactions"
+else -> "Newest"
+}
+Chip(
+pal = pal,
+text = sortLabel,
+on = false,
+onClick = { sortMode = (sortMode + 1) % 3 },
+scale = scale
+)
+}
+val presentTags = posts.mapNotNull { it.tag?.trim()?.lowercase() }.filter { it.isNotEmpty() }.distinct().sorted()
+if (presentTags.isNotEmpty() || tagFilter != null) {
+Spacer(Modifier.height(8.dp))
+Row(
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+horizontalArrangement = Arrangement.spacedBy(6.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+presentTags.forEach { t ->
+Chip(
+pal = pal,
+text = t,
+on = tagFilter == t,
+onClick = { tagFilter = if (tagFilter == t) null else t },
+scale = scale
+)
+}
+}
 }
 Box(modifier = Modifier.fillMaxWidth().height(1.dp).padding(top = 12.dp)
 .background(pal.line))
@@ -826,12 +897,30 @@ if (board == "due") p.due != null else p.board == board
 } else posts
 val shown = basePosts
 .filter { p ->
-needle.isEmpty() || p.body.lowercase().contains(needle) ||
+(tagFilter == null || (p.tag ?: "").trim().lowercase() == tagFilter) &&
+(needle.isEmpty() || p.body.lowercase().contains(needle) ||
 p.author.lowercase().contains(needle) ||
-(p.tag ?: "").lowercase().contains(needle)
+(p.tag ?: "").lowercase().contains(needle))
 }
-.sortedByDescending { it.pinned }
+.sortedWith(
+when (sortMode) {
+1 -> compareByDescending<Post> { it.pinned }
+.thenBy { if (it.due == null) 1 else 0 }
+.thenBy { it.due ?: "9999-12-31" }
+.thenBy { it.dueTime ?: "99:99" }
+2 -> compareByDescending<Post> { it.pinned }
+.thenByDescending { p -> p.counts.values.sum() }
+else -> compareByDescending<Post> { it.pinned }
+.thenByDescending { it.created }
+}
+)
 val canPinPosts = hasPerm(m, roles, "pin_posts")
+Box(modifier = Modifier.fillMaxSize()) {
+PullToRefreshBox(
+isRefreshing = refreshing,
+onRefresh = { refreshing = true; refresh() },
+modifier = Modifier.fillMaxSize()
+) {
 LazyColumn(
 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
@@ -865,6 +954,8 @@ note = "Could not load comments: " + e.message
 }
 },
 onDelete = {
+undoPost = p
+undoVisible = true
 DueReminders.cancel(appCtx, p.id)
 val next = savedIds.toMutableSet()
 if (next.remove(p.id)) {
@@ -872,6 +963,37 @@ savedIds = next
 prefs.edit().putStringSet("saved_posts", next).apply()
 }
 act { Wc.deletePost(p.id) }
+},
+onEdit = {
+composerError = null
+editingPost = p
+showComposer = true
+},
+onShowReactions = { emoji ->
+namesTitle = "Reacted " + emoji
+namesList = emptyList()
+namesLoading = true
+scope.launch {
+try {
+namesList = withContext(Dispatchers.IO) { Wc.reactionNames(p.id, emoji) }
+} catch (e: Exception) {
+namesList = emptyList()
+}
+namesLoading = false
+}
+},
+onShowDone = {
+namesTitle = if (p.board == "announcements") "I'm in" else "I did it"
+namesList = emptyList()
+namesLoading = true
+scope.launch {
+try {
+namesList = withContext(Dispatchers.IO) { Wc.doneNames(p.id) }
+} catch (e: Exception) {
+namesList = p.doneNames
+}
+namesLoading = false
+}
 },
 onVote = { choice -> act { Wc.vote(p.id, choice, p.myVote == choice) } },
 canPin = canPinPosts,
@@ -888,11 +1010,50 @@ Text(
 when {
 savedOnly -> if (savedIds.isEmpty()) "No posts saved yet. Tap Save on a post to keep it." else "No saved posts on this board."
 posts.isEmpty() -> "Nothing on this board yet."
-else -> "No posts match \"" + query.trim() + "\""
+else -> if (tagFilter != null) "No posts with tag \"" + tagFilter + "\"" else "No posts match \"" + query.trim() + "\""
 },
 color = pal.dim, fontSize = 13.sp
 )
 }
+}
+}
+}
+}
+if (undoVisible && undoPost != null) {
+Row(
+modifier = Modifier
+.align(Alignment.BottomCenter)
+.padding(16.dp)
+.background(pal.strongBg, RoundedCornerShape(14.dp))
+.border(1.dp, pal.line, RoundedCornerShape(14.dp))
+.padding(horizontal = 14.dp, vertical = 10.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text("Post deleted", color = pal.txt, fontSize = 13.sp)
+Spacer(Modifier.width(14.dp))
+Text(
+"Undo",
+color = pal.accentText,
+fontSize = 13.sp,
+fontWeight = FontWeight.Bold,
+modifier = Modifier.clickable {
+undoVisible = false
+val p = undoPost
+undoPost = null
+if (p != null) {
+scope.launch {
+try {
+withContext(Dispatchers.IO) {
+Wc.post(m, p.board, p.body, p.tag, p.due, p.dueTime, p.poll, p.fileUrl, p.fileName)
+}
+refresh()
+} catch (e: Exception) {
+note = "Couldn't restore"
+}
+}
+}
+}
+)
 }
 }
 }
@@ -920,25 +1081,65 @@ note = "Could not comment: " + e.message
 }
 )
 }
+val nt = namesTitle
+if (nt != null) {
+NamesSheet(
+pal = pal, scale = scale,
+title = nt, names = namesList, loading = namesLoading,
+onClose = { namesTitle = null }
+)
+}
+if (showBirthdayPrompt) {
+BirthdayPickerSheet(
+pal = pal,
+title = "Add your birthday",
+initial = null,
+showSkip = true,
+onSave = { date ->
+showBirthdayPrompt = false
+member = member?.copy(birthday = date)
+scope.launch {
+try {
+withContext(Dispatchers.IO) { Wc.setMyBirthday(date) }
+} catch (e: Exception) {
+}
+}
+},
+onSkip = { showBirthdayPrompt = false },
+onClose = { showBirthdayPrompt = false }
+)
+}
 if (showComposer) {
 Composer(
 pal = pal,
 klass = m.klass,
 busy = composerBusy,
 error = composerError,
+editing = editingPost != null,
+initialBody = editingPost?.body ?: "",
+initialTag = editingPost?.tag,
+initialDueDate = editingPost?.due,
+initialDueTime = editingPost?.dueTime,
 onClose = {
 if (!composerBusy) {
 showComposer = false
 composerError = null
+editingPost = null
 }
 },
 onSend = { text, tag, dueDate, dueTime, poll, attachment ->
 if (text.isNotEmpty() && !composerBusy) {
-val target = if (board == "due") "general" else board
+val editing = editingPost
 composerBusy = true
 composerError = null
 scope.launch {
 try {
+if (editing != null) {
+withContext(Dispatchers.IO) {
+Wc.editPost(editing.id, text, tag, dueDate, dueTime)
+}
+} else {
+val target = if (board == "due") "general" else board
 val uploaded: String?
 val uploadedName: String?
 if (attachment != null) {
@@ -953,10 +1154,12 @@ uploadedName = null
 withContext(Dispatchers.IO) {
 Wc.post(m, target, text, tag, dueDate, dueTime, poll, uploaded, uploadedName)
 }
+}
+editingPost = null
 showComposer = false
 refresh()
 } catch (e: Exception) {
-composerError = "Could not post: " + e.message
+composerError = (if (editing != null) "Could not save: " else "Could not post: ") + e.message
 }
 composerBusy = false
 }
@@ -1045,6 +1248,13 @@ composerError = null
 posts = emptyList()
 board = "announcements"
 query = ""
+tagFilter = null
+sortMode = 0
+editingPost = null
+undoPost = null
+undoVisible = false
+showBirthdayPrompt = false
+namesTitle = null
 savedOnly = false
 savedFetched = emptyList()
 newIds = emptySet()
@@ -1059,6 +1269,7 @@ suName = ""
 suClass = CLASSES.first()
 suPass = ""
 suKey = ""
+suBday = null
 recoveryName = ""
 recoveryCode = null
 }
