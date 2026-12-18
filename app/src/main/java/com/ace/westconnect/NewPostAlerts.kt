@@ -165,6 +165,7 @@ class NewPostReceiver : BroadcastReceiver() {
         }
         val hit = newest ?: return
         if (prefs.getString("new_post_last_notified", null) == hit.id) return
+        if (QuietHours.isQuietNow(context)) return
 
         NewPostAlerts.ensureChannel(context)
         val body = hit.body
