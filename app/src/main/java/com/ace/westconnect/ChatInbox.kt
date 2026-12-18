@@ -348,7 +348,7 @@ compareByDescending<ChatConv> { if (it.last == null) 0L else chatTimeMs(it.last.
 return out
 }
 object ChatFeed {
-private const val BASE = "wwomsattpwhyddvweutj.supabase.co"
+private const val BASE = "https://wwomsattpwhyddvweutj.supabase.co"
 private const val KEY = "sb_publishable_MyAImVTkCJxN6d0EsT3w3g_A9vxtc-V"
 private const val FULL_COLS = "id,subject_id,sender_uid,sender_name,body,created_at,edited_at,seen_at,reply_to,file_url,file_name,pinned,answered"
 private const val OLD_COLS = "id,subject_id,sender_uid,sender_name,body,created_at"
@@ -1405,7 +1405,6 @@ emo + " " + n,
 color = if (mineHere) pal.accentText else pal.txt,
 fontSize = 10.5.sp
 )
-}
 }
 }
 }
