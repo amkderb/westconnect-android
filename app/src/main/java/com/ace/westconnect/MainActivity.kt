@@ -434,6 +434,7 @@ var showBirthdayPrompt by remember { mutableStateOf(false) }
 var namesTitle by remember { mutableStateOf<String?>(null) }
 var namesList by remember { mutableStateOf<List<String>>(emptyList()) }
 var namesLoading by remember { mutableStateOf(false) }
+var sessionChecked by remember { mutableStateOf(false) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
 }
@@ -451,6 +452,18 @@ notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 }
 fun maybeShowTour() {
 if (!prefBool(prefs, "tour_seen", false)) tourStep = 0
+}
+fun rememberMemberUids(id: String) {
+try {
+val key = "member_uids_" + id
+val cur = (prefs.getStringSet(key, emptySet<String>()) ?: emptySet<String>()).toMutableSet()
+val u = Wc.uid
+if (!u.isNullOrEmpty()) cur.add(u)
+prefs.edit().putStringSet(key, cur).apply()
+Wc.uidAliases = cur.toSet()
+} catch (e: Exception) {
+Wc.uidAliases = emptySet()
+}
 }
 fun load(m: Member, b: String) {
 val cacheKey = "posts_cache_" + m.klass + "_" + b
@@ -518,6 +531,7 @@ load(who, board)
 LaunchedEffect(member?.uid, member?.klass, member?.name) {
 val who = member
 if (who != null) {
+if (who.id.isNotEmpty()) rememberMemberUids(who.id)
 prefs.edit().putString("member_class", who.klass).putString("member_name", who.name).apply()
 Wc.persistSession(appCtx)
 NewPostAlerts.onSignedIn(appCtx)
@@ -528,6 +542,30 @@ if (resumeTick > 0 && refreshOnResume) {
 val who = member
 if (who != null) load(who, board)
 }
+}
+LaunchedEffect(Unit) {
+if (member == null && !prefBool(prefs, "signed_out", false)) {
+try {
+val had = withContext(Dispatchers.IO) { Wc.restoreSession(appCtx) }
+if (had) {
+var row = withContext(Dispatchers.IO) { Wc.me(Wc.uid ?: "") }
+if (row == null) {
+val ok = withContext(Dispatchers.IO) { Wc.refreshSession(appCtx) }
+if (ok) row = withContext(Dispatchers.IO) { Wc.me(Wc.uid ?: "") }
+}
+if (row != null && !row.banned) {
+val freshRoles = withContext(Dispatchers.IO) { Wc.loadRoles() }
+roles = freshRoles
+member = row
+if (row.id.isNotEmpty()) rememberMemberUids(row.id)
+maybeShowTour()
+load(row, board)
+}
+}
+} catch (e: Exception) {
+}
+}
+sessionChecked = true
 }
 LaunchedEffect(undoPost, undoVisible) {
 if (undoVisible && undoPost != null) {
@@ -563,6 +601,12 @@ note = "Something failed: " + e.message
 }
 val m = member
 if (m == null) {
+if (!sessionChecked) {
+Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+Text("Loading\u2026", color = pal.dim, fontSize = 14.sp)
+}
+return
+}
 if (recoveryCode != null) {
 RecoveryCard(
 pal = pal,
@@ -595,7 +639,9 @@ suPass = ""
 suKey = ""
 suName = ""
 name = ""
+prefs.edit().putBoolean("signed_out", false).apply()
 member = row
+if (row.id.isNotEmpty()) rememberMemberUids(row.id)
 maybeShowTour()
 load(row, board)
 }
@@ -694,7 +740,9 @@ note = "Signed in but the profile did not load"
 note = "This account is banned"
 } else {
 roles = withContext(Dispatchers.IO) { Wc.loadRoles() }
+prefs.edit().putBoolean("signed_out", false).apply()
 member = row
+if (row.id.isNotEmpty()) rememberMemberUids(row.id)
 if (row.birthday.isNullOrBlank() && !prefBool(prefs, "birthday_asked", false)) {
 prefs.edit().putBoolean("birthday_asked", true).apply()
 showBirthdayPrompt = true
@@ -1255,8 +1303,7 @@ onClose = { showSettings = false },
 onSignOut = {
 showSettings = false
 NewPostAlerts.cancel(appCtx)
-Wc.clearSession(appCtx)
-prefs.edit().remove("member_class").remove("member_name").apply()
+prefs.edit().putBoolean("signed_out", true).remove("member_class").remove("member_name").apply()
 val cacheKeys = prefs.all.keys.filter { it.startsWith("posts_cache_") }
 if (cacheKeys.isNotEmpty()) {
 val ed = prefs.edit()
