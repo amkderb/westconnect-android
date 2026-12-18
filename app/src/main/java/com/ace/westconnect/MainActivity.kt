@@ -548,8 +548,45 @@ var birthdayNames by remember { mutableStateOf<List<String>>(emptyList()) }
 var quietEnabled by remember { mutableStateOf(QuietHours.isEnabled(appCtx)) }
 var quietFrom by remember { mutableStateOf(QuietHours.fromHour(appCtx)) }
 var quietTo by remember { mutableStateOf(QuietHours.toHour(appCtx)) }
+var showStudy by remember { mutableStateOf(false) }
+var studyTick by remember { mutableStateOf(0) }
+var openMember by remember { mutableStateOf<String?>(null) }
+var namesIsDone by remember { mutableStateOf(false) }
+var doneHandins by remember { mutableStateOf<List<Comment>>(emptyList()) }
+var classMembers by remember { mutableStateOf<List<Member>>(emptyList()) }
+var classPoints by remember { mutableStateOf(0) }
+var streakTick by remember { mutableStateOf(0) }
+var handInPostId by remember { mutableStateOf<String?>(null) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
+}
+val handInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+try {
+if (uri != null) {
+val who = member
+val postId = handInPostId
+if (who != null && postId != null) {
+scope.launch {
+try {
+val picked = withContext(Dispatchers.IO) { readPickedImage(appCtx, uri) }
+if (picked == null) {
+note = "Could not attach that photo (5 MB max)"
+} else {
+val url = withContext(Dispatchers.IO) { Wc.uploadAttachment(picked.bytes, picked.name, picked.mime, who.klass) }
+withContext(Dispatchers.IO) { Wc.addComment(postId, who.name, "handed in", url, picked.name) }
+note = "Handed in \u2713"
+val cs = withContext(Dispatchers.IO) { Wc.comments(postId) }
+if (namesIsDone) doneHandins = cs.filter { it.fileUrl != null && it.body.trim().lowercase().startsWith("handed in") }
+}
+} catch (e: Exception) {
+note = "Could not hand in: " + e.message
+}
+}
+}
+}
+} catch (e: Exception) {
+}
+handInPostId = null
 }
 fun askNotifOnce() {
 try {
@@ -629,7 +666,7 @@ pendingPosts = PendingStore.read(appCtx)
 if (changed) {
 offlineNote = null
 try {
-val fresh = withContext(Dispatchers.IO) { Wc.posts(who.klass, board) }
+val fresh = withContext(Dispatchers.IO) { Wc.posts(who.klass, if (board == "calendar") "due" else board) }
 posts = fresh
 } catch (e: Exception) {
 }
@@ -640,11 +677,12 @@ flushingPending = false
 }
 }
 fun load(m: Member, b: String) {
-val cacheKey = "posts_cache_" + m.klass + "_" + b
-val cacheTimeKey = "posts_cache_time_" + m.klass + "_" + b
+val fb = if (b == "calendar") "due" else b
+val cacheKey = "posts_cache_" + m.klass + "_" + fb
+val cacheTimeKey = "posts_cache_time_" + m.klass + "_" + fb
 scope.launch {
 try {
-val loaded = withContext(Dispatchers.IO) { Wc.posts(m.klass, b) }
+val loaded = withContext(Dispatchers.IO) { Wc.posts(m.klass, fb) }
 posts = loaded
 note = null
 offlineNote = null
@@ -655,7 +693,7 @@ prefs.edit()
 .apply()
 } catch (ce: Exception) {
 }
-val markerKey = "seen_board_" + b
+val markerKey = "seen_board_" + fb
 val old = try { prefs.getString(markerKey, null) } catch (ce: Exception) { null }
 val newest = loaded.map { it.created }.filter { it.isNotEmpty() }.maxOrNull()
 val fresh = HashSet<String>()
@@ -670,7 +708,7 @@ prefs.edit().putString(markerKey, newest).apply()
 }
 val dots = HashSet<String>()
 for (p in loaded) {
-if (p.board != b && p.board != "due" && p.created.isNotEmpty()) {
+if (p.board != fb && p.board != "due" && p.created.isNotEmpty()) {
 val seen = try { prefs.getString("seen_board_" + p.board, null) } catch (ce: Exception) { null }
 if (seen != null && p.created > seen) dots.add(p.board)
 }
@@ -680,7 +718,7 @@ if (DueReminders.isEnabled(appCtx)) {
 withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, loaded) }
 }
 try {
-DueWidgetCache.write(appCtx, m.klass, b, loaded)
+DueWidgetCache.write(appCtx, m.klass, fb, loaded)
 DueWidget.refresh(appCtx)
 } catch (e: Exception) {
 }
@@ -688,7 +726,12 @@ try {
 val classList = withContext(Dispatchers.IO) {
 try { Wc.adminMembers().filter { it.klass == m.klass } } catch (e: Exception) { emptyList<Member>() }
 }
+classMembers = classList
 birthdayNames = birthdayNamesToday(classList)
+} catch (e: Exception) {
+}
+try {
+classPoints = Batch6Store.syncClassPoints(appCtx, m.klass, loaded)
 } catch (e: Exception) {
 }
 flushPending()
@@ -968,8 +1011,11 @@ suBday = null
 )
 return
 }
+val streakNow = remember(streakTick, m.id) { Batch6Store.streak(appCtx) }
 Column(modifier = Modifier.fillMaxSize()) {
 Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+val examNow = remember(studyTick, m.klass) { Batch6Store.soonestExam(appCtx, m.klass) }
+val lessonNow = remember(studyTick, m.klass) { Batch6Store.nextLessonToday(appCtx, m.klass) }
 Row(
 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
 verticalAlignment = Alignment.CenterVertically
@@ -993,7 +1039,7 @@ modifier = Modifier
 composerError = null
 editingPost = null
 composerBridge = ComposerBridge()
-composerDraft = readComposerDraft(prefs, if (board == "due") "general" else board)
+composerDraft = readComposerDraft(prefs, if (board == "due" || board == "calendar") "general" else board)
 showComposer = true
 }
 .padding(horizontal = 14.dp, vertical = 9.dp)
@@ -1023,6 +1069,26 @@ contentAlignment = Alignment.Center
 ) {
 Text("\u2699", color = pal.txt, fontSize = 16.sp)
 }
+}
+Spacer(Modifier.height(8.dp))
+Row(
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+horizontalArrangement = Arrangement.spacedBy(8.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+if (examNow != null) {
+val eNow = examNow
+Box(
+modifier = Modifier
+.background(pal.accent.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+.padding(horizontal = 10.dp, vertical = 5.dp)
+) { Text(examChipText(eNow), color = pal.accentText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold) }
+}
+if (lessonNow != null) {
+Text("Today: " + lessonNow, color = pal.dim, fontSize = 11.5.sp)
+}
+Text("Class points this week: " + classPoints, color = pal.dim, fontSize = 11.5.sp)
 }
 Spacer(Modifier.height(12.dp))
 Row(
@@ -1066,6 +1132,21 @@ Box(modifier = Modifier.size(6.dp).background(pal.accent, CircleShape))
 }
 Box(
 modifier = Modifier
+.background(if (!savedOnly && board == "calendar") pal.accent.copy(alpha = 0.20f) else pal.chipBg, RoundedCornerShape(999.dp))
+.border(1.dp, if (!savedOnly && board == "calendar") pal.accent.copy(alpha = 0.55f) else pal.line, RoundedCornerShape(999.dp))
+.clickable {
+savedOnly = false
+board = "calendar"
+query = ""
+tagFilter = null
+load(m, "calendar")
+}
+.padding(horizontal = 14.dp, vertical = 8.dp)
+) {
+Text("Calendar", color = if (!savedOnly && board == "calendar") pal.accentText else pal.dim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+}
+Box(
+modifier = Modifier
 .background(
 if (savedOnly) pal.accent.copy(alpha = 0.20f) else pal.chipBg,
 RoundedCornerShape(999.dp)
@@ -1102,6 +1183,15 @@ newIds = emptySet()
 .padding(horizontal = 14.dp, vertical = 8.dp)
 ) {
 Text("Mark all read", color = pal.dim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+}
+Box(
+modifier = Modifier
+.background(pal.accent.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+.clickable { showStudy = true }
+.padding(horizontal = 14.dp, vertical = 8.dp)
+) {
+Text("Study", color = pal.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 }
 }
 if (birthdayNames.isNotEmpty()) {
@@ -1197,7 +1287,7 @@ val basePosts = if (savedOnly) {
 val localSaved = posts.filter { it.id in savedIds }
 val extraSaved = savedFetched.filter { p -> p.id in savedIds && localSaved.none { it.id == p.id } }
 (localSaved + extraSaved).filter { p ->
-if (board == "due") p.due != null else p.board == board
+if (board == "due" || board == "calendar") p.due != null else p.board == board
 }
 } else posts
 val shown = basePosts
@@ -1220,13 +1310,16 @@ else -> compareByDescending<Post> { it.pinned }
 }
 )
 val canPinPosts = hasPerm(m, roles, "pin_posts")
-val boardPending = pendingPosts.filter { it.klass == m.klass && (if (board == "due") it.due != null else it.board == board) }
+val boardPending = pendingPosts.filter { it.klass == m.klass && (if (board == "due" || board == "calendar") it.due != null else it.board == board) }
 Box(modifier = Modifier.fillMaxSize()) {
 PullToRefreshBox(
 isRefreshing = refreshing,
 onRefresh = { refreshing = true; refresh() },
 modifier = Modifier.fillMaxSize()
 ) {
+if (board == "calendar") {
+CalendarScreen(pal = pal, scale = scale, posts = posts)
+} else {
 LazyColumn(
 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
@@ -1240,6 +1333,7 @@ pal = pal, scale = scale,
 p = p, me = m,
 isNew = p.id in newIds,
 saved = p.id in savedIds,
+streak = streakNow,
 actions = PostCard2Actions(
 onSave = {
 val next = savedIds.toMutableSet()
@@ -1249,8 +1343,17 @@ prefs.edit().putStringSet("saved_posts", next).apply()
 },
 onReact = { emoji -> act { Wc.setReaction(p.id, emoji, p.myReaction == emoji) } },
 onDone = {
-if (!p.myDone) DueReminders.cancel(appCtx, p.id)
+if (!p.myDone) {
+DueReminders.cancel(appCtx, p.id)
+Batch6Store.markDoneToday(appCtx)
+streakTick = streakTick + 1
+}
 act { Wc.setDone(p.id, m.name, p.myDone) }
+},
+onAuthor = { openMember = p.author },
+onHandIn = {
+handInPostId = p.id
+try { handInLauncher.launch(arrayOf("image/*")) } catch (e: Exception) { note = "No image picker on this phone" }
 },
 onComments = {
 openComments = p
@@ -1282,6 +1385,7 @@ editingPost = p
 showComposer = true
 },
 onShowReactions = { emoji ->
+namesIsDone = false
 namesTitle = "Reacted " + emoji
 namesList = emptyList()
 namesLoading = true
@@ -1295,14 +1399,22 @@ namesLoading = false
 }
 },
 onShowDone = {
+namesIsDone = true
 namesTitle = if (p.board == "announcements") "I'm in" else "I did it"
 namesList = emptyList()
+doneHandins = emptyList()
 namesLoading = true
 scope.launch {
 try {
 namesList = withContext(Dispatchers.IO) { Wc.doneNames(p.id) }
 } catch (e: Exception) {
 namesList = p.doneNames
+}
+try {
+val cs = withContext(Dispatchers.IO) { Wc.comments(p.id) }
+doneHandins = cs.filter { it.fileUrl != null && it.body.trim().lowercase().startsWith("handed in") }
+} catch (e: Exception) {
+doneHandins = emptyList()
 }
 namesLoading = false
 }
@@ -1327,6 +1439,7 @@ else -> if (tagFilter != null) "No posts with tag \"" + tagFilter + "\"" else "N
 },
 color = pal.dim, fontSize = 13.sp
 )
+}
 }
 }
 }
@@ -1373,7 +1486,7 @@ note = "Couldn't restore"
 }
 val cm = openComments
 if (cm != null) {
-CommentsSheet(
+CommentsSheet2(
 pal = pal, scale = scale,
 post = cm, comments = comments, draft = commentDraft,
 onDraft = { commentDraft = it.take(300) },
@@ -1391,16 +1504,36 @@ note = "Could not comment: " + e.message
 }
 }
 }
+},
+onVoice = { vf ->
+scope.launch {
+try {
+val url = withContext(Dispatchers.IO) { Wc.uploadAttachment(vf.bytes, vf.name, vf.mime, m.klass) }
+withContext(Dispatchers.IO) { Wc.addComment(cm.id, m.name, "voice note", url, vf.name) }
+comments = withContext(Dispatchers.IO) { Wc.comments(cm.id) }
+} catch (e: Exception) {
+note = "Could not send voice note: " + e.message
+}
+}
 }
 )
 }
 val nt = namesTitle
 if (nt != null) {
+if (namesIsDone) {
+DoneSheet(
+pal = pal, scale = scale,
+title = nt, names = namesList, loading = namesLoading,
+handins = doneHandins,
+onClose = { namesTitle = null }
+)
+} else {
 NamesSheet(
 pal = pal, scale = scale,
 title = nt, names = namesList, loading = namesLoading,
 onClose = { namesTitle = null }
 )
+}
 }
 if (showBirthdayPrompt && member != null) {
 BirthdayPickerSheet(
@@ -1423,7 +1556,7 @@ onClose = { showBirthdayPrompt = false }
 )
 }
 if (showComposer) {
-val composerTarget = if (board == "due") "general" else board
+val composerTarget = if (board == "due" || board == "calendar") "general" else board
 ComposerV2(
 pal = pal,
 klass = m.klass,
@@ -1610,6 +1743,12 @@ undoPost = null
 undoVisible = false
 showBirthdayPrompt = false
 namesTitle = null
+namesIsDone = false
+doneHandins = emptyList()
+showStudy = false
+openMember = null
+classMembers = emptyList()
+classPoints = 0
 savedOnly = false
 savedFetched = emptyList()
 newIds = emptySet()
@@ -1646,6 +1785,23 @@ if (!canManage(updated, roles)) showAdmin = false
 },
 onBoardRefresh = { refresh() },
 onClose = { showAdmin = false }
+)
+}
+if (showStudy) {
+StudyHubScreen(
+pal = pal, scale = scale,
+klass = m.klass,
+onClose = { showStudy = false; studyTick = studyTick + 1 }
+)
+}
+val om = openMember
+if (om != null) {
+MemberSheet(
+pal = pal, scale = scale,
+name = om,
+member = classMembers.firstOrNull { it.name == om },
+recent = posts.filter { it.author == om }.take(8),
+onClose = { openMember = null }
 )
 }
 if (tourStep >= 0) {
