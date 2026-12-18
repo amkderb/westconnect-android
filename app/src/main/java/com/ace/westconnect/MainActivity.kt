@@ -550,6 +550,8 @@ var quietFrom by remember { mutableStateOf(QuietHours.fromHour(appCtx)) }
 var quietTo by remember { mutableStateOf(QuietHours.toHour(appCtx)) }
 var showStudy by remember { mutableStateOf(false) }
 var showSubjects by remember { mutableStateOf(false) }
+var subjectStart by remember { mutableStateOf<Subject?>(null) }
+var subjectsUnread by remember { mutableStateOf(false) }
 var studyTick by remember { mutableStateOf(0) }
 var openMember by remember { mutableStateOf<String?>(null) }
 var namesIsDone by remember { mutableStateOf(false) }
@@ -1013,6 +1015,19 @@ suBday = null
 return
 }
 val streakNow = remember(streakTick, m.id) { Batch6Store.streak(appCtx) }
+LaunchedEffect(m.klass, m.uid, showSubjects) {
+    if (!showSubjects) {
+        while (true) {
+            try {
+                val list = withContext(Dispatchers.IO) { SubjectsApi.subjects(m.klass) }
+                val last = withContext(Dispatchers.IO) { DmApi.lastMessages(list.map { it.id }) }
+                subjectsUnread = list.any { s -> SubjectSeen.unread(appCtx, s.id, last[s.id]) }
+            } catch (e: Exception) {
+            }
+            delay(15000)
+        }
+    }
+}
 Column(modifier = Modifier.fillMaxSize()) {
 Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
 val examNow = remember(studyTick, m.klass) { Batch6Store.soonestExam(appCtx, m.klass) }
@@ -1201,7 +1216,13 @@ modifier = Modifier
 .clickable { showSubjects = true }
 .padding(horizontal = 14.dp, vertical = 8.dp)
 ) {
+Row(verticalAlignment = Alignment.CenterVertically) {
 Text("Subjects", color = pal.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+if (subjectsUnread) {
+Spacer(Modifier.width(5.dp))
+Box(modifier = Modifier.size(6.dp).background(pal.accent, CircleShape))
+}
+}
 }
 }
 if (birthdayNames.isNotEmpty()) {
@@ -1757,6 +1778,8 @@ namesIsDone = false
 doneHandins = emptyList()
 showStudy = false
 showSubjects = false
+subjectStart = null
+subjectsUnread = false
 openMember = null
 classMembers = emptyList()
 classPoints = 0
@@ -1806,10 +1829,11 @@ onClose = { showStudy = false; studyTick = studyTick + 1 }
 )
 }
 if (showSubjects) {
-SubjectsScreen(
+DmInboxScreen(
 pal = pal, scale = scale,
 me = m,
-onClose = { showSubjects = false }
+initialOpen = subjectStart,
+onClose = { showSubjects = false; subjectStart = null }
 )
 }
 val om = openMember
@@ -1819,7 +1843,13 @@ pal = pal, scale = scale,
 name = om,
 member = classMembers.firstOrNull { it.name == om },
 recent = posts.filter { it.author == om }.take(8),
-onClose = { openMember = null }
+onClose = { openMember = null },
+myKlass = m.klass,
+onMessageAbout = { subj ->
+openMember = null
+subjectStart = subj
+showSubjects = true
+}
 )
 }
 if (tourStep >= 0) {
