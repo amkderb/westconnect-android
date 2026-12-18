@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wc_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/wc_widget_bg"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/wc_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="WestConnect"
+        android:textColor="#FFEEF1F7"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/wc_widget_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:maxLines="7"
+        android:text="Nothing due today"
+        android:textColor="#FFB8C1D6"
+        android:textSize="12sp" />
+
+</LinearLayout>
