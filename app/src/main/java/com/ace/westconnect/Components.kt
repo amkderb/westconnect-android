@@ -721,17 +721,31 @@ fun passwordStrength(pw: String): Int {
         else -> 3
     }
 }
+class SignUpForm(
+val name: String, val onName: (String) -> Unit,
+val klass: String, val onClass: (String) -> Unit,
+val password: String, val onPassword: (String) -> Unit,
+val passcode: String, val onPasscode: (String) -> Unit,
+val birthday: String?, val onBirthday: (String?) -> Unit
+)
+
 @Composable
 fun SignUp(
 pal: WcPalette,
-name: String, onName: (String) -> Unit,
-klass: String, onClass: (String) -> Unit,
-password: String, onPassword: (String) -> Unit,
-passcode: String, onPasscode: (String) -> Unit,
+form: SignUpForm,
 busy: Boolean, note: String?, onGo: () -> Unit,
-onBack: () -> Unit,
-birthday: String? = null, onBirthday: (String?) -> Unit = {}
+onBack: () -> Unit
 ) {
+val name = form.name
+val onName = form.onName
+val klass = form.klass
+val onClass = form.onClass
+val password = form.password
+val onPassword = form.onPassword
+val passcode = form.passcode
+val onPasscode = form.onPasscode
+val birthday = form.birthday
+val onBirthday = form.onBirthday
 var classMenu by remember { mutableStateOf(false) }
 var showBday by remember { mutableStateOf(false) }
 val missing = passwordMissing(password)
