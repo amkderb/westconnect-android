@@ -18,7 +18,13 @@ import java.util.Calendar
 import java.util.Date
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import org.json.JSONObject
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
@@ -174,7 +180,8 @@ fun paletteFor(
 theme: String, accentKey: String, highContrast: Boolean = false,
 customAccent: Int? = null, customBg: Int? = null,
 typeface: String = "sans", flatBackground: Boolean = false,
-underlineLinks: Boolean = false, lessMotion: Boolean = false
+underlineLinks: Boolean = false, lessMotion: Boolean = false,
+pureBlack: Boolean = false
 ): WcPalette {
 val preset = accentPair(accentKey)
 val pair = if (customAccent != null) {
@@ -199,11 +206,11 @@ lessMotion = lessMotion,
 fontFamily = family
 )
 } else {
-val base = customBg?.let { Color(it) } ?: Color(0xFF080A10)
+val base = if (pureBlack) Color(0xFF000000) else (customBg?.let { Color(it) } ?: Color(0xFF080A10))
 WcPalette(
 dark = true,
 bg = base,
-cardSolid = if (customBg != null) mixColor(base, Color(1f, 1f, 1f, 1f), 0.06f) else Color(0xFF101522),
+cardSolid = if (pureBlack) Color(0xFF0B0B0B) else if (customBg != null) mixColor(base, Color(1f, 1f, 1f, 1f), 0.06f) else Color(0xFF101522),
 line = if (highContrast) Color(0x66FFFFFF) else Color(0x17FFFFFF),
 txt = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFEEF1F7),
 dim = if (highContrast) Color(0xFFC9D1E3) else Color(0xFF8B93A7),
@@ -214,8 +221,8 @@ flatBackground = flatBackground,
 underlineLinks = underlineLinks,
 lessMotion = lessMotion,
 fontFamily = family,
-pageTop = if (customBg != null) mixColor(base, Color(1f, 1f, 1f, 1f), 0.04f) else Color(0xFF0E1426),
-sheetBg = if (customBg != null) mixColor(base, Color(1f, 1f, 1f, 1f), 0.025f) else Color(0xFF0D111A)
+pageTop = if (pureBlack) Color(0xFF000000) else if (customBg != null) mixColor(base, Color(1f, 1f, 1f, 1f), 0.04f) else Color(0xFF0E1426),
+sheetBg = if (pureBlack) Color(0xFF0B0B0B) else if (customBg != null) mixColor(base, Color(1f, 1f, 1f, 1f), 0.025f) else Color(0xFF0D111A)
 )
 }
 }
@@ -241,13 +248,17 @@ val onTheme: (String) -> Unit, val onAccent: (String) -> Unit, val onTextSize: (
 val onBold: (Boolean) -> Unit, val onBigButtons: (Boolean) -> Unit, val onHighContrast: (Boolean) -> Unit,
 val onRefreshOnResume: (Boolean) -> Unit, val onCustomAccent: (Int?) -> Unit, val onCustomBg: (Int?) -> Unit,
 val onTypeface: (String) -> Unit, val onUnderlineLinks: (Boolean) -> Unit,
-val onFlatBackground: (Boolean) -> Unit, val onLessMotion: (Boolean) -> Unit
+val onFlatBackground: (Boolean) -> Unit, val onLessMotion: (Boolean) -> Unit,
+val pureBlack: Boolean, val onPureBlack: (Boolean) -> Unit
 )
 
 class AlertsPrefs(
 val dueReminders: Boolean, val onDueReminders: (Boolean) -> Unit,
 val newPostAlerts: Boolean, val onNewPostAlerts: (Boolean) -> Unit,
-val newPostInterval: Int, val onNewPostInterval: (Int) -> Unit
+val newPostInterval: Int, val onNewPostInterval: (Int) -> Unit,
+val quietEnabled: Boolean, val onQuietEnabled: (Boolean) -> Unit,
+val quietFrom: Int, val onQuietFrom: (Int) -> Unit,
+val quietTo: Int, val onQuietTo: (Int) -> Unit
 )
 
 class SettingsUiState {
@@ -302,12 +313,13 @@ var typeface by remember { mutableStateOf(if (savedTypeface == "serif" || savedT
 var underlineLinks by remember { mutableStateOf(prefBool(prefs, "underline_links", false)) }
 var flatBackground by remember { mutableStateOf(prefBool(prefs, "flat_background", false)) }
 var lessMotion by remember { mutableStateOf(prefBool(prefs, "less_motion", false)) }
+var pureBlack by remember { mutableStateOf(prefBool(prefs, "pure_black", false)) }
 val useDark = when (theme) {
 "light" -> false
 "system" -> systemDark
 else -> true
 }
-val pal = remember(useDark, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion) {
+val pal = remember(useDark, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion, pureBlack) {
 try {
 paletteFor(
 if (useDark) "dark" else "light", accent, highContrast,
@@ -316,7 +328,8 @@ customBg = customBg,
 typeface = typeface,
 flatBackground = flatBackground,
 underlineLinks = underlineLinks,
-lessMotion = lessMotion
+lessMotion = lessMotion,
+pureBlack = pureBlack
 ).copy(bold = bold, bigButtons = bigButtons, highContrast = highContrast)
 } catch (e: Exception) {
 paletteFor("dark", "blue")
@@ -367,7 +380,9 @@ else prefs.edit().putInt("custom_bg", it).apply()
 onTypeface = { typeface = it; prefs.edit().putString("typeface", it).apply() },
 onUnderlineLinks = { underlineLinks = it; prefs.edit().putBoolean("underline_links", it).apply() },
 onFlatBackground = { flatBackground = it; prefs.edit().putBoolean("flat_background", it).apply() },
-onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).apply() }
+onLessMotion = { lessMotion = it; prefs.edit().putBoolean("less_motion", it).apply() },
+pureBlack = pureBlack,
+onPureBlack = { pureBlack = it; prefs.edit().putBoolean("pure_black", it).apply() }
 )
 App(pal = pal, scale = scale, look = look, resumeTick = resumeTick) // App
 } // page box
@@ -405,6 +420,69 @@ else -> DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 } catch (e: Exception) {
 ""
 }
+}
+data class ComposerDraft(val body: String, val tag: String?, val due: String?, val time: String?)
+fun readComposerDraft(p: SharedPreferences, board: String): ComposerDraft? {
+return try {
+val raw = p.getString("draft_" + board, null) ?: return null
+val o = JSONObject(raw)
+val body = o.optString("body", "")
+val tag = if (o.isNull("tag")) null else o.optString("tag", "").ifEmpty { null }
+val due = if (o.isNull("due")) null else o.optString("due", "").ifEmpty { null }
+val time = if (o.isNull("time")) null else o.optString("time", "").ifEmpty { null }
+if (body.trim().isEmpty()) null else ComposerDraft(body, tag, due, time)
+} catch (e: Exception) {
+null
+}
+}
+fun writeComposerDraft(p: SharedPreferences, board: String, body: String, tag: String?, due: String?, time: String?) {
+try {
+val o = JSONObject()
+o.put("body", body)
+o.put("tag", tag ?: JSONObject.NULL)
+o.put("due", due ?: JSONObject.NULL)
+o.put("time", time ?: JSONObject.NULL)
+p.edit().putString("draft_" + board, o.toString()).apply()
+} catch (e: Exception) {
+}
+}
+fun clearComposerDraft(p: SharedPreferences, board: String) {
+try {
+p.edit().remove("draft_" + board).apply()
+} catch (e: Exception) {
+}
+}
+fun isOfflineError(e: Exception): Boolean {
+var c: Throwable? = e
+while (c != null) {
+if (c is UnknownHostException || c is ConnectException || c is SocketTimeoutException || c is IOException) return true
+c = c.cause
+}
+return false
+}
+fun birthdayNamesToday(members: List<Member>): List<String> {
+val out = ArrayList<String>()
+try {
+val now = Calendar.getInstance()
+val month = now.get(Calendar.MONTH) + 1
+val day = now.get(Calendar.DAY_OF_MONTH)
+for (m in members) {
+val b = m.birthday ?: continue
+val parts = b.trim().split("-")
+var mo: Int? = null
+var dy: Int? = null
+if (parts.size >= 3) {
+mo = parts[1].toIntOrNull()
+dy = parts[2].take(2).toIntOrNull()
+} else if (parts.size == 2) {
+mo = parts[0].toIntOrNull()
+dy = parts[1].take(2).toIntOrNull()
+}
+if (mo == month && dy == day && m.name.isNotEmpty() && !out.contains(m.name)) out.add(m.name)
+}
+} catch (e: Exception) {
+}
+return out
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -462,6 +540,14 @@ var namesTitle by remember { mutableStateOf<String?>(null) }
 var namesList by remember { mutableStateOf<List<String>>(emptyList()) }
 var namesLoading by remember { mutableStateOf(false) }
 var sessionChecked by remember { mutableStateOf(false) }
+var composerDraft by remember { mutableStateOf<ComposerDraft?>(null) }
+var composerBridge by remember { mutableStateOf<ComposerBridge?>(null) }
+var pendingPosts by remember { mutableStateOf<List<PendingPost>>(emptyList()) }
+var flushingPending by remember { mutableStateOf(false) }
+var birthdayNames by remember { mutableStateOf<List<String>>(emptyList()) }
+var quietEnabled by remember { mutableStateOf(QuietHours.isEnabled(appCtx)) }
+var quietFrom by remember { mutableStateOf(QuietHours.fromHour(appCtx)) }
+var quietTo by remember { mutableStateOf(QuietHours.toHour(appCtx)) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
 }
@@ -490,6 +576,67 @@ prefs.edit().putStringSet(key, cur).apply()
 Wc.uidAliases = cur.toSet()
 } catch (e: Exception) {
 Wc.uidAliases = emptySet()
+}
+}
+fun addPending(target: String, text: String, tag: String?, dueDate: String?, dueTime: String?, poll: List<String>, attachment: PickedFile?) {
+try {
+val who = member ?: return
+val id = System.currentTimeMillis().toString() + "_" + (System.nanoTime() % 10000L).toString()
+val item = PendingPost(
+id = id, klass = who.klass, board = target, body = text, tag = tag,
+due = dueDate, dueTime = dueTime, poll = poll,
+fileName = attachment?.name, mime = attachment?.mime, attachmentPath = null
+)
+PendingStore.add(appCtx, item, attachment?.bytes)
+pendingPosts = PendingStore.read(appCtx)
+} catch (e: Exception) {
+}
+}
+fun flushPending() {
+val who = member ?: return
+if (flushingPending) return
+val all = PendingStore.read(appCtx)
+val mine = all.filter { it.klass == who.klass }
+if (mine.isEmpty()) return
+flushingPending = true
+scope.launch {
+try {
+var changed = false
+for (item in mine) {
+try {
+var url: String? = null
+var name: String? = null
+if (item.fileName != null && item.attachmentPath != null) {
+val f = java.io.File(item.attachmentPath)
+if (f.exists()) {
+val bytes = withContext(Dispatchers.IO) { f.readBytes() }
+url = withContext(Dispatchers.IO) {
+Wc.uploadAttachment(bytes, item.fileName, item.mime ?: "application/octet-stream", who.klass)
+}
+name = item.fileName
+}
+}
+withContext(Dispatchers.IO) {
+Wc.post(who, item.board, item.body, item.tag, item.due, item.dueTime, item.poll, url, name)
+}
+PendingStore.remove(appCtx, item.id, item.attachmentPath)
+changed = true
+} catch (e: Exception) {
+break
+}
+}
+pendingPosts = PendingStore.read(appCtx)
+if (changed) {
+offlineNote = null
+try {
+val fresh = withContext(Dispatchers.IO) { Wc.posts(who.klass, board) }
+posts = fresh
+} catch (e: Exception) {
+}
+}
+} finally {
+flushingPending = false
+}
 }
 }
 fun load(m: Member, b: String) {
@@ -532,6 +679,19 @@ boardDots = dots
 if (DueReminders.isEnabled(appCtx)) {
 withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, loaded) }
 }
+try {
+DueWidgetCache.write(appCtx, m.klass, b, loaded)
+DueWidget.refresh(appCtx)
+} catch (e: Exception) {
+}
+try {
+val classList = withContext(Dispatchers.IO) {
+try { Wc.adminMembers().filter { it.klass == m.klass } } catch (e: Exception) { emptyList<Member>() }
+}
+birthdayNames = birthdayNamesToday(classList)
+} catch (e: Exception) {
+}
+flushPending()
 } catch (e: Exception) {
 val cachedRaw = try { prefs.getString(cacheKey, null) } catch (ce: Exception) { null }
 val cached = if (cachedRaw != null) Wc.postsFromJson(cachedRaw) else emptyList()
@@ -562,6 +722,7 @@ if (who.id.isNotEmpty()) rememberMemberUids(who.id)
 prefs.edit().putString("member_class", who.klass).putString("member_name", who.name).apply()
 Wc.persistSession(appCtx)
 NewPostAlerts.onSignedIn(appCtx)
+pendingPosts = PendingStore.read(appCtx)
 }
 }
 LaunchedEffect(resumeTick) {
@@ -828,7 +989,13 @@ Box(
 modifier = Modifier
 .background(pal.strongBg, RoundedCornerShape(14.dp))
 .border(1.dp, pal.line, RoundedCornerShape(14.dp))
-.clickable { composerError = null; editingPost = null; showComposer = true }
+.clickable {
+composerError = null
+editingPost = null
+composerBridge = ComposerBridge()
+composerDraft = readComposerDraft(prefs, if (board == "due") "general" else board)
+showComposer = true
+}
 .padding(horizontal = 14.dp, vertical = 9.dp)
 ) {
 Text("Post", color = pal.txt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -914,6 +1081,43 @@ RoundedCornerShape(999.dp)
 Text(if (savedIds.isEmpty()) "Saved" else "Saved " + savedIds.size,
 color = if (savedOnly) pal.accentText else pal.dim,
 fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+}
+Box(
+modifier = Modifier
+.background(pal.chipBg, RoundedCornerShape(999.dp))
+.border(1.dp, pal.line, RoundedCornerShape(999.dp))
+.clickable {
+try {
+val nowIso = Instant.now().toString()
+val ed = prefs.edit()
+for ((id, _) in BOARDS) {
+if (id != "due") ed.putString("seen_board_" + id, nowIso)
+}
+ed.apply()
+boardDots = emptySet()
+newIds = emptySet()
+} catch (e: Exception) {
+}
+}
+.padding(horizontal = 14.dp, vertical = 8.dp)
+) {
+Text("Mark all read", color = pal.dim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+}
+}
+if (birthdayNames.isNotEmpty()) {
+Spacer(Modifier.height(8.dp))
+Box(
+modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+.background(pal.accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+.padding(horizontal = 12.dp, vertical = 8.dp)
+) {
+Text(
+"Happy birthday, " + birthdayNames.joinToString(" & ") + "!",
+color = pal.accentText,
+fontSize = 12.5.sp,
+fontWeight = FontWeight.SemiBold
+)
 }
 }
 Spacer(Modifier.height(10.dp))
@@ -1016,6 +1220,7 @@ else -> compareByDescending<Post> { it.pinned }
 }
 )
 val canPinPosts = hasPerm(m, roles, "pin_posts")
+val boardPending = pendingPosts.filter { it.klass == m.klass && (if (board == "due") it.due != null else it.board == board) }
 Box(modifier = Modifier.fillMaxSize()) {
 PullToRefreshBox(
 isRefreshing = refreshing,
@@ -1026,6 +1231,9 @@ LazyColumn(
 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
 ) {
+items(boardPending) { pp ->
+PendingCard(pal = pal, scale = scale, p = pp, author = m.name)
+}
 items(shown) { p ->
 PostCard2(
 pal = pal, scale = scale,
@@ -1068,6 +1276,8 @@ act { Wc.deletePost(p.id) }
 },
 onEdit = {
 composerError = null
+composerBridge = ComposerBridge()
+composerDraft = null
 editingPost = p
 showComposer = true
 },
@@ -1103,7 +1313,7 @@ onPin = { act { Wc.setPinned(p.id, !p.pinned) } }
 )
 )
 }
-if (shown.isEmpty()) {
+if (shown.isEmpty() && boardPending.isEmpty()) {
 item {
 Column(
 modifier = Modifier.fillMaxWidth().padding(28.dp),
@@ -1213,18 +1423,29 @@ onClose = { showBirthdayPrompt = false }
 )
 }
 if (showComposer) {
-Composer(
+val composerTarget = if (board == "due") "general" else board
+ComposerV2(
 pal = pal,
 klass = m.klass,
 busy = composerBusy,
 error = composerError,
 editing = editingPost != null,
-initialBody = editingPost?.body ?: "",
-initialTag = editingPost?.tag,
-initialDueDate = editingPost?.due,
-initialDueTime = editingPost?.dueTime,
+initialBody = editingPost?.body ?: composerDraft?.body ?: "",
+initialTag = editingPost?.tag ?: composerDraft?.tag,
+initialDueDate = editingPost?.due ?: composerDraft?.due,
+initialDueTime = editingPost?.dueTime ?: composerDraft?.time,
+bridge = composerBridge,
 onClose = {
 if (!composerBusy) {
+val b = composerBridge
+val text = b?.body ?: ""
+if (editingPost == null && text.trim().isNotEmpty()) {
+writeComposerDraft(prefs, composerTarget, text, b?.tag, b?.dueDate, b?.dueTime)
+composerDraft = ComposerDraft(text, b?.tag, b?.dueDate, b?.dueTime)
+} else if (editingPost == null) {
+clearComposerDraft(prefs, composerTarget)
+composerDraft = null
+}
 showComposer = false
 composerError = null
 editingPost = null
@@ -1233,6 +1454,7 @@ editingPost = null
 onSend = { text, tag, dueDate, dueTime, poll, attachment ->
 if (text.isNotEmpty() && !composerBusy) {
 val editing = editingPost
+val target = composerTarget
 composerBusy = true
 composerError = null
 scope.launch {
@@ -1242,7 +1464,6 @@ withContext(Dispatchers.IO) {
 Wc.editPost(editing.id, text, tag, dueDate, dueTime)
 }
 } else {
-val target = if (board == "due") "general" else board
 val uploaded: String?
 val uploadedName: String?
 if (attachment != null) {
@@ -1257,12 +1478,24 @@ uploadedName = null
 withContext(Dispatchers.IO) {
 Wc.post(m, target, text, tag, dueDate, dueTime, poll, uploaded, uploadedName)
 }
+clearComposerDraft(prefs, target)
+composerDraft = null
 }
 editingPost = null
 showComposer = false
 refresh()
 } catch (e: Exception) {
+if (editing == null && isOfflineError(e)) {
+addPending(target, text, tag, dueDate, dueTime, poll, attachment)
+clearComposerDraft(prefs, target)
+composerDraft = null
+editingPost = null
+showComposer = false
+composerError = null
+offlineNote = "No connection \u00b7 saved, sending when you're back online"
+} else {
 composerError = (if (editing != null) "Could not save: " else "Could not post: ") + e.message
+}
 }
 composerBusy = false
 }
@@ -1304,9 +1537,24 @@ newPostInterval = newPostInterval,
 onNewPostInterval = { mins ->
 newPostInterval = mins
 NewPostAlerts.setIntervalMin(appCtx, mins)
+},
+quietEnabled = quietEnabled,
+onQuietEnabled = { on ->
+quietEnabled = on
+QuietHours.setEnabled(appCtx, on)
+},
+quietFrom = quietFrom,
+onQuietFrom = {
+quietFrom = it
+QuietHours.setFromHour(appCtx, it)
+},
+quietTo = quietTo,
+onQuietTo = {
+quietTo = it
+QuietHours.setToHour(appCtx, it)
 }
 )
-SettingsSheet(
+SettingsSheetB(
 pal = pal,
 member = m,
 roles = roles,
@@ -1333,6 +1581,19 @@ val ed = prefs.edit()
 for (k in cacheKeys) ed.remove(k)
 ed.apply()
 }
+PendingStore.clear(appCtx)
+pendingPosts = emptyList()
+val draftKeys = prefs.all.keys.filter { it.startsWith("draft_") }
+if (draftKeys.isNotEmpty()) {
+val ed = prefs.edit()
+for (k in draftKeys) ed.remove(k)
+ed.apply()
+}
+DueWidgetCache.clearAll(appCtx)
+DueWidget.refresh(appCtx)
+composerDraft = null
+composerBridge = null
+birthdayNames = emptyList()
 offlineNote = null
 showAdmin = false
 openComments = null
@@ -1746,841 +2007,6 @@ Text(b.toString(), color = pal.dim, fontSize = 10.5.sp, textAlign = TextAlign.En
 }
 }
 }
-@Composable
-fun SettingsSheet(
-pal: WcPalette,
-member: Member,
-roles: List<Role>,
-look: LookPrefs,
-alerts: AlertsPrefs,
-onMemberUpdate: (Member) -> Unit,
-onShowTour: () -> Unit,
-onClose: () -> Unit,
-onSignOut: () -> Unit
-) {
-val ctx = LocalContext.current
-val ui = remember { SettingsUiState() }
-val canManageMembers = isSuper(member) || canEditRoles(member, roles)
-BackHandler {
-if (ui.showClaim && !ui.claimBusy) {
-ui.showClaim = false
-ui.claimError = null
-ui.claimCode = ""
-} else if (ui.editStage != null && !ui.profileBusy) {
-ui.editStage = null
-ui.profileError = null
-} else if (!ui.profileBusy) {
-onClose()
-}
-}
-Box(
-modifier = Modifier
-.fillMaxSize()
-.background(Color(0x99000000))
-.clickable(
-interactionSource = remember { MutableInteractionSource() },
-indication = null
-) { if (!ui.profileBusy) onClose() }
-) {
-Column(
-modifier = Modifier
-.align(Alignment.BottomCenter)
-.fillMaxWidth()
-.heightIn(max = 620.dp)
-.background(pal.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-.border(1.dp, pal.line, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-.clickable(
-interactionSource = remember { MutableInteractionSource() },
-indication = null
-) {}
-.verticalScroll(rememberScrollState())
-.padding(18.dp)
-) {
-Row(verticalAlignment = Alignment.CenterVertically) {
-Text("Settings", color = pal.txt, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-modifier = Modifier.weight(1f))
-Box(
-modifier = Modifier.clickable { if (!ui.profileBusy) onClose() }.padding(6.dp)
-) { Text("Close", color = pal.dim, fontSize = 12.5.sp) }
-}
-Spacer(Modifier.height(12.dp))
-Row(
-modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-horizontalArrangement = Arrangement.spacedBy(6.dp)
-) {
-listOf("Profile", "Look", "Alerts", "Data", "Account").forEach { name ->
-Chip(pal = pal, text = name, on = ui.tab == name, onClick = {
-ui.tab = name
-ui.editStage = null
-ui.profileError = null
-})
-}
-}
-Spacer(Modifier.height(16.dp))
-when (ui.tab) {
-"Profile" -> ProfileTab(pal, member, roles, ui, canManageMembers, onMemberUpdate, onSignOut)
-"Look" -> LookTab(pal, look)
-"Alerts" -> AlertsTab(pal, member, look, alerts)
-"Data" -> DataTab(pal, ui, ctx, onShowTour)
-else -> AccountTab(pal, member, ui, ctx, onMemberUpdate, onSignOut)
-}
-}
-}
-if (ui.showClaim) {
-ClaimAdminDialog(pal, member, ui, ctx, onMemberUpdate)
-}
-}
-
-@Composable
-fun ProfileTab(
-pal: WcPalette,
-member: Member,
-roles: List<Role>,
-ui: SettingsUiState,
-canManageMembers: Boolean,
-onMemberUpdate: (Member) -> Unit,
-onSignOut: () -> Unit
-) {
-val clip = LocalClipboardManager.current
-val scope = rememberCoroutineScope()
-val editStage = ui.editStage
-val profileBusy = ui.profileBusy
-val profileError = ui.profileError
-val nameDraft = ui.nameDraft
-val copied = ui.copied
-Column {
-Text("Profile", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-Spacer(Modifier.height(10.dp))
-InfoRow(
-pal,
-"Name",
-member.name,
-hint = if (editStage == "name") "editing" else "edit",
-onClick = {
-if (!profileBusy) {
-ui.profileError = null
-ui.nameDraft = member.name
-ui.editStage = if (ui.editStage == "name") null else "name"
-}
-}
-)
-if (editStage == "name") {
-Spacer(Modifier.height(8.dp))
-OutlinedTextField(
-value = nameDraft,
-onValueChange = { ui.nameDraft = it.take(24); ui.profileError = null },
-singleLine = true,
-placeholder = { Text("Your name", color = pal.dim) },
-modifier = Modifier.fillMaxWidth(),
-shape = RoundedCornerShape(12.dp),
-colors = outlinedColors(pal)
-)
-val pe0 = profileError
-if (pe0 != null) {
-Spacer(Modifier.height(6.dp))
-Text(pe0, color = pal.danger, fontSize = 12.sp)
-}
-Spacer(Modifier.height(8.dp))
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-Box(
-modifier = Modifier
-.weight(1f)
-.background(pal.accent, RoundedCornerShape(12.dp))
-.clickable(enabled = !profileBusy) {
-val clean = nameDraft.trim()
-if (clean.length < 2 || clean.length > 30) {
-ui.profileError = "Name needs 2 to 30 characters"
-} else {
-ui.profileBusy = true
-ui.profileError = null
-scope.launch {
-try {
-val res = withContext(Dispatchers.IO) { Wc.setMyName(clean) }
-when (res) {
-"ok" -> {
-onMemberUpdate(member.copy(name = clean))
-ui.editStage = null
-}
-"bad_name" -> ui.profileError = "Name needs 2 to 30 characters"
-"not_signed_in" -> ui.profileError = "Sign in again to change your name"
-"no_member" -> ui.profileError = "No member account on this phone"
-else -> ui.profileError = "Could not save your name: " + res
-}
-} catch (e: Exception) {
-ui.profileError = "Could not save your name: " + e.message
-}
-ui.profileBusy = false
-}
-}
-}
-.padding(vertical = 11.dp),
-contentAlignment = Alignment.Center
-) { Text(if (profileBusy) "Saving\u2026" else "Save", color = pal.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-Box(
-modifier = Modifier
-.weight(1f)
-.background(pal.strongBg, RoundedCornerShape(12.dp))
-.border(1.dp, pal.line, RoundedCornerShape(12.dp))
-.clickable(enabled = !profileBusy) {
-ui.editStage = null
-ui.profileError = null
-ui.nameDraft = member.name
-}
-.padding(vertical = 11.dp),
-contentAlignment = Alignment.Center
-) { Text("Cancel", color = pal.txt, fontSize = 13.sp) }
-}
-}
-Spacer(Modifier.height(8.dp))
-InfoRow(
-pal,
-"Class",
-member.klass,
-hint = if (canManageMembers) (if (editStage == "class") "picking" else "change") else null,
-onClick = if (canManageMembers) ({
-if (!profileBusy) {
-ui.profileError = null
-ui.editStage = if (ui.editStage == "class") null else "class"
-}
-}) else null
-)
-if (editStage == "class" && canManageMembers) {
-Spacer(Modifier.height(6.dp))
-Text("Pick your class", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(4.dp))
-(CLASSES + member.klass).distinct().forEach { c ->
-val isCurrent = c == member.klass
-Row(
-modifier = Modifier
-.fillMaxWidth()
-.padding(vertical = 3.dp)
-.background(if (isCurrent) pal.accent.copy(alpha = 0.16f) else pal.chipBg, RoundedCornerShape(12.dp))
-.border(1.dp, if (isCurrent) pal.accent.copy(alpha = 0.55f) else pal.line, RoundedCornerShape(12.dp))
-.clickable(enabled = !profileBusy) {
-if (isCurrent) {
-ui.editStage = null
-} else {
-ui.profileBusy = true
-ui.profileError = null
-val roleClass = roles.firstOrNull { it.name == member.role }?.klass
-val losesRole = roleClass != null && roleClass != c
-scope.launch {
-try {
-withContext(Dispatchers.IO) { Wc.setMemberClass(member.uid, c, losesRole) }
-onMemberUpdate(member.copy(klass = c, role = if (losesRole) "member" else member.role))
-ui.editStage = null
-} catch (e: Exception) {
-ui.profileError = "Could not change the class: " + e.message
-}
-ui.profileBusy = false
-}
-}
-}
-.padding(horizontal = 12.dp, vertical = 10.dp),
-verticalAlignment = Alignment.CenterVertically
-) {
-Text(
-c,
-color = if (isCurrent) pal.accentText else pal.txt,
-fontSize = 13.sp,
-fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-modifier = Modifier.weight(1f)
-)
-if (isCurrent) Text("current", color = pal.dim, fontSize = 11.sp)
-}
-}
-}
-Spacer(Modifier.height(8.dp))
-InfoRow(
-pal,
-"Role",
-roleName(member.role),
-hint = if (canManageMembers) (if (editStage == "role") "picking" else "change") else null,
-onClick = if (canManageMembers) ({
-if (!profileBusy) {
-ui.profileError = null
-ui.editStage = if (ui.editStage == "role") null else "role"
-}
-}) else null
-)
-if (editStage == "role" && canManageMembers) {
-Spacer(Modifier.height(6.dp))
-Text("Pick your role", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(4.dp))
-roles.forEach { r ->
-val isCurrent = r.name == member.role
-val wrongClass = r.klass != null && r.klass != member.klass
-val adminOnly = r.name == "admin" && !isSuper(member)
-val blocked = wrongClass || adminOnly
-Row(
-modifier = Modifier
-.fillMaxWidth()
-.padding(vertical = 3.dp)
-.background(if (isCurrent) pal.accent.copy(alpha = 0.16f) else pal.chipBg, RoundedCornerShape(12.dp))
-.border(1.dp, if (isCurrent) pal.accent.copy(alpha = 0.55f) else pal.line, RoundedCornerShape(12.dp))
-.clickable(enabled = !profileBusy && !blocked) {
-if (isCurrent) {
-ui.editStage = null
-} else {
-ui.profileBusy = true
-ui.profileError = null
-scope.launch {
-try {
-withContext(Dispatchers.IO) { Wc.setMemberRole(member.uid, r.name) }
-onMemberUpdate(member.copy(role = r.name))
-ui.editStage = null
-} catch (e: Exception) {
-ui.profileError = "Could not change your role: " + e.message
-}
-ui.profileBusy = false
-}
-}
-}
-.padding(horizontal = 12.dp, vertical = 10.dp),
-verticalAlignment = Alignment.CenterVertically
-) {
-Column(modifier = Modifier.weight(1f)) {
-Text(
-roleName(r.name),
-color = if (isCurrent) pal.accentText else if (blocked) pal.dim else pal.txt,
-fontSize = 13.sp,
-fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
-)
-Spacer(Modifier.height(2.dp))
-Text(
-permSummary(r.perms) + (if (r.klass != null) " \u00b7 " + r.klass + " only" else ""),
-color = pal.dim,
-fontSize = 11.sp
-)
-}
-if (isCurrent) {
-Text("current", color = pal.dim, fontSize = 11.sp)
-} else if (adminOnly) {
-Text("admin only", color = pal.dim, fontSize = 11.sp)
-} else if (wrongClass) {
-Text(r.klass ?: "", color = pal.dim, fontSize = 11.sp)
-}
-}
-}
-}
-val pe = profileError
-if (pe != null && editStage != "name") {
-Spacer(Modifier.height(6.dp))
-Text(pe, color = pal.danger, fontSize = 12.sp)
-}
-if (profileBusy && editStage != "name") {
-Spacer(Modifier.height(6.dp))
-Text("Saving\u2026", color = pal.dim, fontSize = 12.sp)
-}
-Spacer(Modifier.height(14.dp))
-Box(
-modifier = Modifier
-.fillMaxWidth()
-.background(pal.strongBg, RoundedCornerShape(14.dp))
-.border(1.dp, pal.line, RoundedCornerShape(14.dp))
-.clickable {
-clip.setText(AnnotatedString(member.name + " \u00b7 " + member.klass))
-ui.copied = true
-}
-.padding(vertical = 12.dp),
-contentAlignment = Alignment.Center
-) {
-Text("Copy account details", color = pal.txt, fontSize = 13.5.sp,
-fontWeight = FontWeight.SemiBold)
-}
-if (copied) {
-Spacer(Modifier.height(6.dp))
-Text("Copied name and class to the clipboard", color = pal.dim, fontSize = 11.5.sp)
-}
-Spacer(Modifier.height(20.dp))
-SignOutBox(pal, onSignOut)
-}
-}
-
-@Composable
-fun LookTab(pal: WcPalette, look: LookPrefs) {
-val accentColor = look.customAccent?.let { Color(it) } ?: accentPair(look.accent).first
-var accR by remember(accentColor) { mutableStateOf((accentColor.red * 255f).roundToInt().coerceIn(0, 255)) }
-var accG by remember(accentColor) { mutableStateOf((accentColor.green * 255f).roundToInt().coerceIn(0, 255)) }
-var accB by remember(accentColor) { mutableStateOf((accentColor.blue * 255f).roundToInt().coerceIn(0, 255)) }
-val darkBgColor = look.customBg?.let { Color(it) } ?: Color(0xFF080A10)
-var bgR by remember(darkBgColor) { mutableStateOf((darkBgColor.red * 255f).roundToInt().coerceIn(0, 255)) }
-var bgG by remember(darkBgColor) { mutableStateOf((darkBgColor.green * 255f).roundToInt().coerceIn(0, 255)) }
-var bgB by remember(darkBgColor) { mutableStateOf((darkBgColor.blue * 255f).roundToInt().coerceIn(0, 255)) }
-Column {
-Text("Theme", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(6.dp))
-Row(
-modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-horizontalArrangement = Arrangement.spacedBy(6.dp)
-) {
-Chip(pal = pal, text = "Dark", on = look.theme != "light" && look.theme != "system", onClick = { look.onTheme("dark") })
-Chip(pal = pal, text = "Light", on = look.theme == "light", onClick = { look.onTheme("light") })
-Chip(pal = pal, text = "Follow the phone", on = look.theme == "system", onClick = { look.onTheme("system") })
-}
-Spacer(Modifier.height(16.dp))
-Text("Accent colour", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(8.dp))
-Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-ACCENTS.forEach { pair ->
-val key = pair.first
-val color = pair.second
-val selected = look.customAccent == null && (if (look.accent.isEmpty()) "blue" else look.accent) == key
-Box(
-modifier = Modifier
-.size(34.dp)
-.background(color, CircleShape)
-.border(
-if (selected) 3.dp else 1.dp,
-if (selected) pal.txt else pal.line,
-CircleShape
-)
-.clickable { look.onAccent(key) },
-contentAlignment = Alignment.Center
-) {
-if (selected) {
-Text("\u2713", color = pal.onAccent, fontSize = 14.sp,
-fontWeight = FontWeight.Bold)
-}
-}
-}
-}
-Spacer(Modifier.height(10.dp))
-RgbPicker(
-pal = pal,
-title = "Custom accent",
-r = accR, g = accG, b = accB,
-onR = { v ->
-accR = v
-look.onCustomAccent(Color(v / 255f, accG / 255f, accB / 255f, 1f).toArgb())
-},
-onG = { v ->
-accG = v
-look.onCustomAccent(Color(accR / 255f, v / 255f, accB / 255f, 1f).toArgb())
-},
-onB = { v ->
-accB = v
-look.onCustomAccent(Color(accR / 255f, accG / 255f, v / 255f, 1f).toArgb())
-},
-onReset = if (look.customAccent != null) ({ look.onCustomAccent(null) }) else null
-)
-Spacer(Modifier.height(12.dp))
-RgbPicker(
-pal = pal,
-title = "Dark background",
-r = bgR, g = bgG, b = bgB,
-onR = { v ->
-bgR = v
-look.onCustomBg(Color(v / 255f, bgG / 255f, bgB / 255f, 1f).toArgb())
-},
-onG = { v ->
-bgG = v
-look.onCustomBg(Color(bgR / 255f, v / 255f, bgB / 255f, 1f).toArgb())
-},
-onB = { v ->
-bgB = v
-look.onCustomBg(Color(bgR / 255f, bgG / 255f, v / 255f, 1f).toArgb())
-},
-onReset = if (look.customBg != null) ({ look.onCustomBg(null) }) else null
-)
-Spacer(Modifier.height(16.dp))
-Text("Typeface", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(6.dp))
-Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono").forEach { pair ->
-val key = pair.first
-val label = pair.second
-Chip(pal = pal, text = label, on = look.typeface == key, onClick = { look.onTypeface(key) })
-}
-}
-Spacer(Modifier.height(16.dp))
-Text("Text size", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(6.dp))
-Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-listOf("small" to "Small", "normal" to "Normal", "large" to "Large").forEach { pair ->
-val key = pair.first
-val label = pair.second
-val selected = (if (look.textSize.isEmpty()) "normal" else look.textSize) == key
-Chip(pal = pal, text = label, on = selected, onClick = { look.onTextSize(key) })
-}
-}
-Spacer(Modifier.height(18.dp))
-Text("Display", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(4.dp))
-ToggleRow(
-pal = pal,
-title = "Bold text",
-checked = look.bold,
-onChange = look.onBold,
-subtitle = "Post body and names in bold"
-)
-ToggleRow(
-pal = pal,
-title = "Bigger buttons",
-checked = look.bigButtons,
-onChange = look.onBigButtons,
-subtitle = "More padding on chips and buttons"
-)
-ToggleRow(
-pal = pal,
-title = "High contrast",
-checked = look.highContrast,
-onChange = look.onHighContrast,
-subtitle = "Brighter text and stronger borders"
-)
-Spacer(Modifier.height(10.dp))
-Text("Accessibility", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(4.dp))
-ToggleRow(
-pal = pal,
-title = "Underline links",
-checked = look.underlineLinks,
-onChange = look.onUnderlineLinks,
-subtitle = "Underline attachment and poll labels"
-)
-ToggleRow(
-pal = pal,
-title = "Flat background",
-checked = look.flatBackground,
-onChange = look.onFlatBackground,
-subtitle = "Solid page colour instead of the gradient"
-)
-ToggleRow(
-pal = pal,
-title = "Less motion",
-checked = look.lessMotion,
-onChange = look.onLessMotion,
-subtitle = "Turn off loading spinners"
-)
-}
-}
-
-@Composable
-fun AlertsTab(pal: WcPalette, member: Member, look: LookPrefs, alerts: AlertsPrefs) {
-Column {
-Text("Alerts", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-Spacer(Modifier.height(10.dp))
-ToggleRow(
-pal = pal,
-title = "Refresh when I come back to the app",
-checked = look.refreshOnResume,
-onChange = look.onRefreshOnResume,
-subtitle = "Reload the current board when you return to WestConnect"
-)
-ToggleRow(
-pal = pal,
-title = "Remind me about due work",
-checked = alerts.dueReminders,
-onChange = alerts.onDueReminders,
-subtitle = "Notify me 1 hour before and at the due time"
-)
-ToggleRow(
-pal = pal,
-title = "Tell me when something new lands",
-checked = alerts.newPostAlerts,
-onChange = alerts.onNewPostAlerts,
-subtitle = "Check every " + alerts.newPostInterval.toString() + " min while signed in"
-)
-Spacer(Modifier.height(8.dp))
-Text("How often to check", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(6.dp))
-Row(
-modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-horizontalArrangement = Arrangement.spacedBy(6.dp)
-) {
-listOf(30, 15, 10, 5, 2).forEach { mins ->
-Chip(
-pal = pal,
-text = mins.toString() + " min",
-on = alerts.newPostInterval == mins,
-onClick = { alerts.onNewPostInterval(mins) }
-)
-}
-}
-Spacer(Modifier.height(16.dp))
-Text("Signed-in account", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(6.dp))
-Row(
-modifier = Modifier
-.fillMaxWidth()
-.background(pal.chipBg, RoundedCornerShape(12.dp))
-.border(1.dp, pal.line, RoundedCornerShape(12.dp))
-.padding(horizontal = 12.dp, vertical = 10.dp),
-verticalAlignment = Alignment.CenterVertically
-) {
-Text(
-member.name,
-color = pal.txt,
-fontSize = 13.sp,
-fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.Medium,
-modifier = Modifier.weight(1f)
-)
-Text("read only", color = pal.dim, fontSize = 11.sp)
-}
-}
-}
-
-@Composable
-fun DataTab(pal: WcPalette, ui: SettingsUiState, ctx: Context, onShowTour: () -> Unit) {
-Column {
-Text("Data", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-Spacer(Modifier.height(12.dp))
-Box(
-modifier = Modifier
-.fillMaxWidth()
-.background(pal.strongBg, RoundedCornerShape(14.dp))
-.border(1.dp, pal.line, RoundedCornerShape(14.dp))
-.clickable {
-Wc.clearImageCache()
-ui.clearedNote = "Image cache cleared"
-Toast.makeText(ctx, "Image cache cleared", Toast.LENGTH_SHORT).show()
-}
-.padding(vertical = 12.dp),
-contentAlignment = Alignment.Center
-) {
-Text("Clear image cache", color = pal.txt, fontSize = 13.5.sp,
-fontWeight = FontWeight.SemiBold)
-}
-val cn = ui.clearedNote
-if (cn != null) {
-Spacer(Modifier.height(6.dp))
-Text(cn, color = pal.dim, fontSize = 11.5.sp)
-}
-Spacer(Modifier.height(12.dp))
-Box(
-modifier = Modifier
-.fillMaxWidth()
-.background(pal.strongBg, RoundedCornerShape(14.dp))
-.border(1.dp, pal.line, RoundedCornerShape(14.dp))
-.clickable { onShowTour() }
-.padding(vertical = 12.dp),
-contentAlignment = Alignment.Center
-) {
-Text("Show the tour again", color = pal.txt, fontSize = 13.5.sp,
-fontWeight = FontWeight.SemiBold)
-}
-Spacer(Modifier.height(18.dp))
-Text("App version", color = pal.dim, fontSize = 11.5.sp)
-Spacer(Modifier.height(4.dp))
-Text(
-"WestConnect " + Wc.VERSION,
-color = pal.txt,
-fontSize = 13.sp,
-fontWeight = FontWeight.SemiBold
-)
-}
-}
-
-@Composable
-fun AccountTab(
-pal: WcPalette,
-member: Member,
-ui: SettingsUiState,
-ctx: Context,
-onMemberUpdate: (Member) -> Unit,
-onSignOut: () -> Unit
-) {
-val scope = rememberCoroutineScope()
-val editStage = ui.editStage
-val profileBusy = ui.profileBusy
-Column {
-Text("Account", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-Spacer(Modifier.height(10.dp))
-Text(
-"Your account and its posts live on the WestConnect server. " +
-"Signing out clears this phone back to the sign-in screen.",
-color = pal.dim,
-fontSize = 12.5.sp,
-lineHeight = 18.sp
-)
-if (member.role != "admin") {
-Spacer(Modifier.height(12.dp))
-ActionWideButton(pal, "Claim admin", enabled = !profileBusy && !ui.claimBusy) {
-ui.claimError = null
-ui.claimCode = ""
-ui.showClaim = true
-}
-Spacer(Modifier.height(6.dp))
-Text(
-"Have an admin code? Type it to make this phone an admin.",
-color = pal.dim,
-fontSize = 11.5.sp,
-lineHeight = 16.sp
-)
-}
-Spacer(Modifier.height(18.dp))
-SignOutBox(pal, onSignOut)
-Spacer(Modifier.height(12.dp))
-ActionWideButton(pal, "Delete my account", danger = true, enabled = !profileBusy) {
-if (!profileBusy) {
-ui.profileError = null
-ui.editStage = if (ui.editStage == "delete") null else "delete"
-}
-}
-if (editStage == "delete") {
-Spacer(Modifier.height(10.dp))
-Text(
-"Delete your account for good? Your posts stay.",
-color = pal.txt,
-fontSize = 13.5.sp,
-fontWeight = FontWeight.SemiBold
-)
-val pe = ui.profileError
-if (pe != null) {
-Spacer(Modifier.height(6.dp))
-Text(pe, color = pal.danger, fontSize = 12.5.sp)
-}
-Spacer(Modifier.height(10.dp))
-Button(
-onClick = {
-if (!profileBusy) {
-ui.profileBusy = true
-ui.profileError = null
-scope.launch {
-try {
-withContext(Dispatchers.IO) { Wc.deleteMember(member.uid) }
-ui.profileBusy = false
-ui.editStage = null
-onSignOut()
-} catch (e: Exception) {
-ui.profileError = "Could not delete your account: " + e.message
-ui.profileBusy = false
-}
-}
-}
-},
-enabled = !profileBusy,
-modifier = Modifier.fillMaxWidth().height(46.dp),
-shape = RoundedCornerShape(14.dp),
-colors = ButtonDefaults.buttonColors(
-containerColor = pal.danger,
-contentColor = Color.White
-)
-) { Text(if (profileBusy) "Deleting\u2026" else "Delete my account", fontWeight = FontWeight.Bold) }
-Spacer(Modifier.height(6.dp))
-Box(
-modifier = Modifier.fillMaxWidth()
-.clickable(enabled = !profileBusy) {
-ui.editStage = null
-ui.profileError = null
-}
-.padding(8.dp),
-contentAlignment = Alignment.Center
-) { Text("Cancel", color = pal.dim, fontSize = 13.sp) }
-}
-}
-}
-
-@Composable
-fun ClaimAdminDialog(
-pal: WcPalette,
-member: Member,
-ui: SettingsUiState,
-ctx: Context,
-onMemberUpdate: (Member) -> Unit
-) {
-val scope = rememberCoroutineScope()
-Box(
-modifier = Modifier
-.fillMaxSize()
-.background(Color(0x99000000))
-.clickable(
-interactionSource = remember { MutableInteractionSource() },
-indication = null
-) { if (!ui.claimBusy) { ui.showClaim = false; ui.claimError = null; ui.claimCode = "" } },
-contentAlignment = Alignment.Center
-) {
-Column(
-modifier = Modifier
-.fillMaxWidth()
-.padding(horizontal = 24.dp)
-.background(pal.sheet, RoundedCornerShape(20.dp))
-.border(1.dp, pal.line, RoundedCornerShape(20.dp))
-.clickable(
-interactionSource = remember { MutableInteractionSource() },
-indication = null
-) {}
-.padding(18.dp)
-) {
-Text("Claim admin", color = pal.txt, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-Spacer(Modifier.height(4.dp))
-Text(
-"Type the admin code to make this phone an admin.",
-color = pal.dim,
-fontSize = 12.sp
-)
-Spacer(Modifier.height(12.dp))
-PasswordField(
-pal = pal,
-value = ui.claimCode,
-onValueChange = { ui.claimCode = it.take(64); ui.claimError = null },
-placeholder = "Admin code",
-modifier = Modifier.fillMaxWidth()
-)
-val ce = ui.claimError
-if (ce != null) {
-Spacer(Modifier.height(8.dp))
-Text(ce, color = pal.danger, fontSize = 12.5.sp)
-}
-Spacer(Modifier.height(14.dp))
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-Box(
-modifier = Modifier
-.weight(1f)
-.background(pal.strongBg, RoundedCornerShape(12.dp))
-.border(1.dp, pal.line, RoundedCornerShape(12.dp))
-.clickable(enabled = !ui.claimBusy) {
-ui.showClaim = false
-ui.claimError = null
-ui.claimCode = ""
-}
-.padding(vertical = 12.dp),
-contentAlignment = Alignment.Center
-) { Text("Cancel", color = pal.txt, fontSize = 13.sp) }
-Box(
-modifier = Modifier
-.weight(1f)
-.background(pal.accent, RoundedCornerShape(12.dp))
-.clickable(enabled = !ui.claimBusy) {
-val code = ui.claimCode.trim()
-if (code.isEmpty()) {
-ui.claimError = "Type the code first"
-} else if (!ui.claimBusy) {
-ui.claimBusy = true
-ui.claimError = null
-scope.launch {
-try {
-val res = withContext(Dispatchers.IO) { Wc.claimAdmin(code) }
-if (res == "ok") {
-ui.claimBusy = false
-ui.showClaim = false
-ui.claimCode = ""
-onMemberUpdate(member.copy(role = "admin"))
-Toast.makeText(ctx, "You are an admin now", Toast.LENGTH_SHORT).show()
-} else {
-ui.claimError = when (res) {
-"wrong_code" -> "Wrong code"
-"no_member" -> "No member account on this phone"
-"not_signed_in" -> "Sign in first"
-else -> "Could not claim: $res"
-}
-ui.claimBusy = false
-}
-} catch (e: Exception) {
-ui.claimError = "Could not check the code: " + e.message
-ui.claimBusy = false
-}
-}
-}
-}
-.padding(vertical = 12.dp),
-contentAlignment = Alignment.Center
-) { Text(if (ui.claimBusy) "Checking\u2026" else "Claim", color = pal.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-}
-}
-}
-}
-
 @Composable
 fun RoleDetailSheet(
 pal: WcPalette,
