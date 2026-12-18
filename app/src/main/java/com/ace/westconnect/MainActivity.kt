@@ -244,13 +244,14 @@ var typeface by remember { mutableStateOf(prefs.getString("typeface", "sans") ?:
 var underlineLinks by remember { mutableStateOf(prefs.getBoolean("underline_links", false)) }
 var flatBackground by remember { mutableStateOf(prefs.getBoolean("flat_background", false)) }
 var lessMotion by remember { mutableStateOf(prefs.getBoolean("less_motion", false)) }
+var pureBlack by remember { mutableStateOf(prefs.getBoolean("pure_black", false)) }
 val useDark = when (theme) {
 "light" -> false
 "system" -> systemDark
 else -> true
 }
-val pal = remember(useDark, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion) {
-paletteFor(
+val pal = remember(useDark, accent, highContrast, bold, bigButtons, customAccent, customBg, typeface, underlineLinks, flatBackground, lessMotion, pureBlack) {
+val basePal = paletteFor(
 if (useDark) "dark" else "light", accent, highContrast,
 customAccent = customAccent,
 customBg = customBg,
@@ -259,6 +260,10 @@ flatBackground = flatBackground,
 underlineLinks = underlineLinks,
 lessMotion = lessMotion
 ).copy(bold = bold, bigButtons = bigButtons, highContrast = highContrast)
+if (useDark && pureBlack) basePal.copy(
+bg = Color(0xFF000000), pageTop = Color(0xFF000000),
+cardSolid = Color(0xFF0B0B0B), sheetBg = Color(0xFF0B0B0B), flatBackground = true
+) else basePal
 }
 val scale = remember(textSize) { textScaleFor(textSize) }
 val scheme = if (pal.dark) {
@@ -282,6 +287,7 @@ refreshOnResume = refreshOnResume, resumeTick = resumeTick,
 customAccent = customAccent, customBg = customBg,
 typeface = typeface, underlineLinks = underlineLinks,
 flatBackground = flatBackground, lessMotion = lessMotion,
+pureBlack = pureBlack, onPureBlack = { pureBlack = it; prefs.edit().putBoolean("pure_black", it).apply() },
 onTheme = { theme = it; prefs.edit().putString("theme", it).apply() },
 onAccent = {
 accent = it
@@ -355,7 +361,9 @@ bold: Boolean, bigButtons: Boolean, highContrast: Boolean,
 refreshOnResume: Boolean, resumeTick: Int,
 customAccent: Int?, customBg: Int?,
 typeface: String, underlineLinks: Boolean, flatBackground: Boolean, lessMotion: Boolean,
+pureBlack: Boolean,
 onTheme: (String) -> Unit, onAccent: (String) -> Unit, onTextSize: (String) -> Unit,
+onPureBlack: (Boolean) -> Unit,
 onBold: (Boolean) -> Unit, onBigButtons: (Boolean) -> Unit,
 onHighContrast: (Boolean) -> Unit, onRefreshOnResume: (Boolean) -> Unit,
 onCustomAccent: (Int?) -> Unit, onCustomBg: (Int?) -> Unit, onTypeface: (String) -> Unit,
@@ -410,6 +418,8 @@ var showBirthdayPrompt by remember { mutableStateOf(false) }
 var namesTitle by remember { mutableStateOf<String?>(null) }
 var namesList by remember { mutableStateOf<List<String>>(emptyList()) }
 var namesLoading by remember { mutableStateOf(false) }
+var pendingList by remember { mutableStateOf<List<PendingPost>>(emptyList()) }
+var birthdayNames by remember { mutableStateOf<List<String>>(emptyList()) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
 }
@@ -444,6 +454,15 @@ prefs.edit()
 .apply()
 } catch (ce: Exception) {
 }
+try {
+WidgetDue.update(appCtx, loaded)
+} catch (we: Exception) {
+}
+try {
+birthdayNames = withContext(Dispatchers.IO) { Wc.birthdaysToday(m.klass) }
+} catch (be: Exception) {
+birthdayNames = emptyList()
+}
 val markerKey = "seen_board_" + b
 val old = prefs.getString(markerKey, null)
 val newest = loaded.map { it.created }.filter { it.isNotEmpty() }.maxOrNull()
@@ -468,7 +487,20 @@ boardDots = dots
 if (DueReminders.isEnabled(appCtx)) {
 withContext(Dispatchers.IO) { DueReminders.rescheduleAll(appCtx, loaded) }
 }
+try {
+pendingList = withContext(Dispatchers.IO) { PendingPosts.all(appCtx) }.filter { it.klass == m.klass }
+if (pendingList.isNotEmpty()) {
+val sentCount = withContext(Dispatchers.IO) { PendingPosts.flush(appCtx, m.klass, m) }
+pendingList = withContext(Dispatchers.IO) { PendingPosts.all(appCtx) }.filter { it.klass == m.klass }
+if (sentCount > 0) load(m, b)
+}
+} catch (pe: Exception) {
+}
 } catch (e: Exception) {
+try {
+pendingList = PendingPosts.all(appCtx).filter { it.klass == m.klass }
+} catch (pe2: Exception) {
+}
 val cachedRaw = try { prefs.getString(cacheKey, null) } catch (ce: Exception) { null }
 val cached = if (cachedRaw != null) Wc.postsFromJson(cachedRaw) else emptyList()
 if (cached.isNotEmpty()) {
@@ -814,8 +846,42 @@ Text(if (savedIds.isEmpty()) "Saved" else "Saved " + savedIds.size,
 color = if (savedOnly) pal.accentText else pal.dim,
 fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 }
+Box(
+modifier = Modifier
+.background(pal.chipBg, RoundedCornerShape(999.dp))
+.border(1.dp, pal.line, RoundedCornerShape(999.dp))
+.clickable {
+val stamp = nowMarker()
+val ed = prefs.edit()
+BOARDS.forEach { bd -> ed.putString("seen_board_" + bd.first, stamp) }
+ed.apply()
+newIds = emptySet()
+boardDots = emptySet()
+}
+.padding(horizontal = 14.dp, vertical = 8.dp)
+) {
+Text("Mark all read", color = pal.dim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+}
 }
 Spacer(Modifier.height(10.dp))
+if (birthdayNames.isNotEmpty()) {
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.padding(horizontal = 16.dp)
+.background(pal.accent.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+.border(1.dp, pal.accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+.padding(horizontal = 12.dp, vertical = 8.dp)
+) {
+Text(
+"\uD83C\uDF82 Happy birthday, " + birthdayNames.joinToString(" and ") + "!",
+color = pal.accentText,
+fontSize = 12.5.sp,
+fontWeight = FontWeight.SemiBold
+)
+}
+Spacer(Modifier.height(8.dp))
+}
 Row(
 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
 verticalAlignment = Alignment.CenterVertically
@@ -915,6 +981,8 @@ else -> compareByDescending<Post> { it.pinned }
 }
 )
 val canPinPosts = hasPerm(m, roles, "pin_posts")
+val pendingTarget = if (board == "due") "general" else board
+val pendingHere = if (savedOnly) emptyList<PendingPost>() else pendingList.filter { it.board == pendingTarget }
 Box(modifier = Modifier.fillMaxSize()) {
 PullToRefreshBox(
 isRefreshing = refreshing,
@@ -925,6 +993,9 @@ LazyColumn(
 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
 ) {
+items(pendingHere) { pp ->
+PendingCard(pal = pal, scale = scale, p = pp)
+}
 items(shown) { p ->
 PostCard2(
 pal = pal, scale = scale,
@@ -1000,7 +1071,7 @@ canPin = canPinPosts,
 onPin = { act { Wc.setPinned(p.id, !p.pinned) } }
 )
 }
-if (shown.isEmpty()) {
+if (shown.isEmpty() && pendingHere.isEmpty()) {
 item {
 Column(
 modifier = Modifier.fillMaxWidth().padding(28.dp),
@@ -1110,16 +1181,23 @@ onClose = { showBirthdayPrompt = false }
 )
 }
 if (showComposer) {
-Composer(
+val compTarget = if (board == "due") "general" else board
+val compDraftKey = Drafts.key(m.klass, compTarget)
+val compDraft = if (editingPost == null) Drafts.load(appCtx, compDraftKey) else null
+Composer5(
 pal = pal,
 klass = m.klass,
 busy = composerBusy,
 error = composerError,
 editing = editingPost != null,
-initialBody = editingPost?.body ?: "",
-initialTag = editingPost?.tag,
-initialDueDate = editingPost?.due,
-initialDueTime = editingPost?.dueTime,
+initialBody = editingPost?.body ?: (compDraft?.body ?: ""),
+initialTag = editingPost?.tag ?: compDraft?.tag,
+initialDueDate = editingPost?.due ?: compDraft?.dueDate,
+initialDueTime = editingPost?.dueTime ?: compDraft?.dueTime,
+onDraftChange = { db, dt, dd, dtm ->
+if (editingPost == null) Drafts.save(appCtx, compDraftKey, db, dt, dd, dtm)
+},
+onDiscardDraft = { Drafts.clear(appCtx, compDraftKey) },
 onClose = {
 if (!composerBusy) {
 showComposer = false
@@ -1130,6 +1208,7 @@ editingPost = null
 onSend = { text, tag, dueDate, dueTime, poll, attachment ->
 if (text.isNotEmpty() && !composerBusy) {
 val editing = editingPost
+val target = compTarget
 composerBusy = true
 composerError = null
 scope.launch {
@@ -1139,7 +1218,6 @@ withContext(Dispatchers.IO) {
 Wc.editPost(editing.id, text, tag, dueDate, dueTime)
 }
 } else {
-val target = if (board == "due") "general" else board
 val uploaded: String?
 val uploadedName: String?
 if (attachment != null) {
@@ -1154,12 +1232,30 @@ uploadedName = null
 withContext(Dispatchers.IO) {
 Wc.post(m, target, text, tag, dueDate, dueTime, poll, uploaded, uploadedName)
 }
+Drafts.clear(appCtx, Drafts.key(m.klass, target))
 }
 editingPost = null
 showComposer = false
 refresh()
 } catch (e: Exception) {
+if (editing == null && attachment == null && PendingPosts.isOfflineError(e)) {
+val pp = PendingPost(
+localId = java.util.UUID.randomUUID().toString(),
+klass = m.klass, board = target, body = text,
+tag = tag, dueDate = dueDate, dueTime = dueTime,
+poll = poll, fileUrl = null, fileName = null
+)
+PendingPosts.add(appCtx, pp)
+Drafts.clear(appCtx, Drafts.key(m.klass, target))
+pendingList = pendingList + pp
+editingPost = null
+showComposer = false
+composerError = null
+} else if (editing == null && attachment != null && PendingPosts.isOfflineError(e)) {
+composerError = "You're offline. Try again when you're back online - files can't wait in the queue."
+} else {
 composerError = (if (editing != null) "Could not save: " else "Could not post: ") + e.message
+}
 }
 composerBusy = false
 }
@@ -1181,6 +1277,7 @@ refreshOnResume = refreshOnResume, onRefreshOnResume = onRefreshOnResume,
 customAccent = customAccent, customBg = customBg,
 typeface = typeface, underlineLinks = underlineLinks,
 flatBackground = flatBackground, lessMotion = lessMotion,
+pureBlack = pureBlack, onPureBlack = onPureBlack,
 onCustomAccent = onCustomAccent, onCustomBg = onCustomBg,
 onTypeface = onTypeface, onUnderlineLinks = onUnderlineLinks,
 onFlatBackground = onFlatBackground, onLessMotion = onLessMotion,
@@ -1233,7 +1330,8 @@ showSettings = false
 NewPostAlerts.cancel(appCtx)
 Wc.clearSession(appCtx)
 prefs.edit().remove("member_class").remove("member_name").apply()
-val cacheKeys = prefs.all.keys.filter { it.startsWith("posts_cache_") }
+PendingPosts.clearAll(appCtx)
+val cacheKeys = prefs.all.keys.filter { it.startsWith("posts_cache_") || it.startsWith("draft_") }
 if (cacheKeys.isNotEmpty()) {
 val ed = prefs.edit()
 for (k in cacheKeys) ed.remove(k)
@@ -1259,6 +1357,8 @@ savedOnly = false
 savedFetched = emptyList()
 newIds = emptySet()
 boardDots = emptySet()
+pendingList = emptyList()
+birthdayNames = emptyList()
 tourStep = -1
 secret = ""
 note = null
@@ -1665,6 +1765,7 @@ highContrast: Boolean, onHighContrast: (Boolean) -> Unit,
 refreshOnResume: Boolean, onRefreshOnResume: (Boolean) -> Unit,
 customAccent: Int?, customBg: Int?,
 typeface: String, underlineLinks: Boolean, flatBackground: Boolean, lessMotion: Boolean,
+pureBlack: Boolean, onPureBlack: (Boolean) -> Unit,
 onCustomAccent: (Int?) -> Unit, onCustomBg: (Int?) -> Unit, onTypeface: (String) -> Unit,
 onUnderlineLinks: (Boolean) -> Unit, onFlatBackground: (Boolean) -> Unit, onLessMotion: (Boolean) -> Unit,
 onMemberUpdate: (Member) -> Unit,
@@ -1680,6 +1781,10 @@ onClose: () -> Unit, onSignOut: () -> Unit
 val ctx = LocalContext.current
 val clip = LocalClipboardManager.current
 val scope = rememberCoroutineScope()
+val prefs = remember { ctx.getSharedPreferences("westconnect_prefs", Context.MODE_PRIVATE) }
+var quietOn by remember { mutableStateOf(prefs.getBoolean("quiet_hours_on", false)) }
+var quietFrom by remember { mutableStateOf(prefs.getInt("quiet_from", 22)) }
+var quietTo by remember { mutableStateOf(prefs.getInt("quiet_to", 6)) }
 var tab by remember { mutableStateOf("Profile") }
 var copied by remember { mutableStateOf(false) }
 var clearedNote by remember { mutableStateOf<String?>(null) }
@@ -2018,6 +2123,14 @@ Chip(pal = pal, text = "Dark", on = theme != "light" && theme != "system", onCli
 Chip(pal = pal, text = "Light", on = theme == "light", onClick = { onTheme("light") })
 Chip(pal = pal, text = "Follow the phone", on = theme == "system", onClick = { onTheme("system") })
 }
+Spacer(Modifier.height(8.dp))
+ToggleRow(
+pal = pal,
+title = "Pure black",
+checked = pureBlack,
+onChange = onPureBlack,
+subtitle = "True black background and cards in dark mode"
+)
 Spacer(Modifier.height(16.dp))
 Text("Accent colour", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(8.dp))
@@ -2196,6 +2309,55 @@ onClick = { onNewPostInterval(mins) }
 }
 }
 Spacer(Modifier.height(16.dp))
+ToggleRow(
+pal = pal,
+title = "Silent hours",
+checked = quietOn,
+onChange = { on ->
+quietOn = on
+prefs.edit().putBoolean("quiet_hours_on", on).apply()
+},
+subtitle = "No notifications from " + padded(quietFrom) + ":00 to " + padded(quietTo) + ":00"
+)
+if (quietOn) {
+Spacer(Modifier.height(6.dp))
+Row(
+modifier = Modifier.fillMaxWidth(),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text("From", color = pal.dim, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+StepBtn(pal, "\u2212") {
+quietFrom = (quietFrom + 23) % 24
+prefs.edit().putInt("quiet_from", quietFrom).apply()
+}
+Spacer(Modifier.width(8.dp))
+Text(padded(quietFrom) + ":00", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.width(8.dp))
+StepBtn(pal, "+") {
+quietFrom = (quietFrom + 1) % 24
+prefs.edit().putInt("quiet_from", quietFrom).apply()
+}
+}
+Spacer(Modifier.height(6.dp))
+Row(
+modifier = Modifier.fillMaxWidth(),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text("To", color = pal.dim, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+StepBtn(pal, "\u2212") {
+quietTo = (quietTo + 23) % 24
+prefs.edit().putInt("quiet_to", quietTo).apply()
+}
+Spacer(Modifier.width(8.dp))
+Text(padded(quietTo) + ":00", color = pal.txt, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.width(8.dp))
+StepBtn(pal, "+") {
+quietTo = (quietTo + 1) % 24
+prefs.edit().putInt("quiet_to", quietTo).apply()
+}
+}
+}
+Spacer(Modifier.height(16.dp))
 Text("Signed-in account", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(6.dp))
 Row(
@@ -2241,6 +2403,31 @@ val cn = clearedNote
 if (cn != null) {
 Spacer(Modifier.height(6.dp))
 Text(cn, color = pal.dim, fontSize = 11.5.sp)
+}
+Spacer(Modifier.height(12.dp))
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.background(pal.strongBg, RoundedCornerShape(14.dp))
+.border(1.dp, pal.line, RoundedCornerShape(14.dp))
+.clickable {
+try {
+val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+send.type = "text/plain"
+send.putExtra(
+android.content.Intent.EXTRA_TEXT,
+"WestConnect - our class board, Android app: https://github.com/amkderb/westconnect-android/releases/latest"
+)
+ctx.startActivity(android.content.Intent.createChooser(send, "Share WestConnect"))
+} catch (e: Exception) {
+Toast.makeText(ctx, "Could not open the share sheet", Toast.LENGTH_SHORT).show()
+}
+}
+.padding(vertical = 12.dp),
+contentAlignment = Alignment.Center
+) {
+Text("Share WestConnect", color = pal.txt, fontSize = 13.5.sp,
+fontWeight = FontWeight.SemiBold)
 }
 Spacer(Modifier.height(12.dp))
 Box(
