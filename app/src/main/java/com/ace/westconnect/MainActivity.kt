@@ -393,6 +393,7 @@ var newIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 var boardDots by remember { mutableStateOf<Set<String>>(emptySet()) }
 var dueReminders by remember { mutableStateOf(prefs.getBoolean("due_reminders", true)) }
 var newPostAlerts by remember { mutableStateOf(NewPostAlerts.isEnabled(appCtx)) }
+var newPostInterval by remember { mutableStateOf(NewPostAlerts.intervalMin(appCtx)) }
 var offlineNote by remember { mutableStateOf<String?>(null) }
 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
 prefs.edit().putBoolean("notif_asked", true).apply()
@@ -1013,6 +1014,11 @@ newPostAlerts = on
 NewPostAlerts.setEnabled(appCtx, on)
 if (on) askNotifOnce()
 },
+newPostInterval = newPostInterval,
+onNewPostInterval = { mins ->
+newPostInterval = mins
+NewPostAlerts.setIntervalMin(appCtx, mins)
+},
 onShowTour = {
 showSettings = false
 prefs.edit().putBoolean("tour_seen", false).apply()
@@ -1340,7 +1346,7 @@ modifier = Modifier
 .clickable { onCancel() }
 .padding(vertical = 12.dp),
 contentAlignment = Alignment.Center
-) { Text("Back", color = pal.txt, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold) }
+) { Text("Cancel", color = pal.txt, fontSize = 13.sp) }
 Box(
 modifier = Modifier
 .weight(1f)
@@ -1455,6 +1461,8 @@ dueReminders: Boolean,
 onDueReminders: (Boolean) -> Unit,
 newPostAlerts: Boolean,
 onNewPostAlerts: (Boolean) -> Unit,
+newPostInterval: Int,
+onNewPostInterval: (Int) -> Unit,
 onShowTour: () -> Unit,
 onClose: () -> Unit, onSignOut: () -> Unit
 ) {
@@ -1958,8 +1966,24 @@ pal = pal,
 title = "Tell me when something new lands",
 checked = newPostAlerts,
 onChange = onNewPostAlerts,
-subtitle = "Check about every 30 minutes while signed in"
+subtitle = "Check every " + newPostInterval.toString() + " min while signed in"
 )
+Spacer(Modifier.height(8.dp))
+Text("How often to check", color = pal.dim, fontSize = 11.5.sp)
+Spacer(Modifier.height(6.dp))
+Row(
+modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+horizontalArrangement = Arrangement.spacedBy(6.dp)
+) {
+listOf(30, 15, 10, 5, 2).forEach { mins ->
+Chip(
+pal = pal,
+text = mins.toString() + " min",
+on = newPostInterval == mins,
+onClick = { onNewPostInterval(mins) }
+)
+}
+}
 Spacer(Modifier.height(16.dp))
 Text("Signed-in account", color = pal.dim, fontSize = 11.5.sp)
 Spacer(Modifier.height(6.dp))
