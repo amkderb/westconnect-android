@@ -55,7 +55,9 @@ val onPin: () -> Unit = {},
 val onSave: () -> Unit = {},
 val onEdit: () -> Unit = {},
 val onShowReactions: (String) -> Unit = {},
-val onShowDone: () -> Unit = {}
+val onShowDone: () -> Unit = {},
+val onAuthor: () -> Unit = {},
+val onHandIn: () -> Unit = {}
 )
 
 @Composable
@@ -63,7 +65,8 @@ fun PostCard2(
 pal: WcPalette, scale: Float,
 p: Post, me: Member,
 actions: PostCard2Actions,
-isNew: Boolean = false, saved: Boolean = false
+isNew: Boolean = false, saved: Boolean = false,
+streak: Int = 0
 ) {
 val ts = scale
 val onReact = actions.onReact
@@ -77,6 +80,8 @@ val onSave = actions.onSave
 val onEdit = actions.onEdit
 val onShowReactions = actions.onShowReactions
 val onShowDone = actions.onShowDone
+val onAuthor = actions.onAuthor
+val onHandIn = actions.onHandIn
 val ctx = LocalContext.current
 Column(
 modifier = Modifier
@@ -88,7 +93,7 @@ modifier = Modifier
 ) {
 Row(verticalAlignment = Alignment.CenterVertically) {
 Box(
-modifier = Modifier.size(28.dp).background(avatarBrush(p.author), CircleShape),
+modifier = Modifier.size(28.dp).background(avatarBrush(p.author), CircleShape).clickable { onAuthor() },
 contentAlignment = Alignment.Center
 ) {
 Text(initials(p.author), color = pal.onAccent,
@@ -110,7 +115,7 @@ Spacer(Modifier.width(6.dp))
 }
 Text(p.author, color = pal.txt, fontSize = (13f * ts).sp,
 fontWeight = if (pal.bold) FontWeight.Bold else FontWeight.SemiBold,
-modifier = Modifier.weight(1f))
+modifier = Modifier.weight(1f).clickable { onAuthor() })
 if (isNew) {
 Box(modifier = Modifier.padding(start = 6.dp, end = 6.dp).size(7.dp).background(pal.accent, CircleShape))
 }
@@ -128,7 +133,25 @@ Text(bits.joinToString(" \u00b7 "), color = pal.dim, fontSize = (11.5f * ts).sp)
 }
 if (p.fileUrl != null) {
 Spacer(Modifier.height(9.dp))
+if (Wc.looksLikeAudio(p.fileUrl, p.fileName)) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.background(pal.chipBg, RoundedCornerShape(12.dp))
+.border(1.dp, pal.line, RoundedCornerShape(12.dp))
+.clickable { openUrl(ctx, p.fileUrl) }
+.padding(horizontal = 10.dp, vertical = 8.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text("\u25B6", color = pal.accentText, fontSize = (16f * ts).sp, fontWeight = FontWeight.Bold)
+Spacer(Modifier.width(8.dp))
+Text("Voice note \u00b7 " + (p.fileName ?: "audio"), color = pal.txt, fontSize = (12.5f * ts).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+Spacer(Modifier.width(8.dp))
+Text("play", color = pal.accentText, fontSize = (11f * ts).sp)
+}
+} else {
 AttachmentView(pal = pal, ts = ts, p = p)
+}
 }
 if (p.poll.isNotEmpty()) {
 Spacer(Modifier.height(10.dp))
@@ -227,6 +250,7 @@ Chip(pal = pal, text = "Delete", on = false, onClick = onDelete, danger = true, 
 }
 Spacer(Modifier.height(8.dp))
 val isAnnouncement = p.board == "announcements"
+Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 Chip(
 pal = pal,
 text = if (isAnnouncement) {
@@ -239,6 +263,13 @@ onClick = onDone,
 scale = ts,
 onLongClick = { onShowDone() }
 )
+if (streak > 0) {
+Text(streak.toString() + " day streak", color = pal.accentText, fontSize = (11f * ts).sp, fontWeight = FontWeight.SemiBold)
+}
+if (p.due != null && p.myDone) {
+Chip(pal = pal, text = "Hand in photo", on = false, onClick = onHandIn, scale = ts)
+}
+}
 if (p.doneNames.isNotEmpty()) {
 Spacer(Modifier.height(6.dp))
 Text(
