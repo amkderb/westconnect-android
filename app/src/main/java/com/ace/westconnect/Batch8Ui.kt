@@ -288,6 +288,7 @@ fun DmThreadScreen(
     var replyTo by remember { mutableStateOf<DmMessage?>(null) }
     var reactions by remember { mutableStateOf<List<MsgReaction>>(emptyList()) }
     var pending by remember { mutableStateOf<List<ScheduledMsg>>(emptyList()) }
+    var reloadKey by remember { mutableStateOf(0) }
     var schedOpen by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -325,7 +326,7 @@ fun DmThreadScreen(
         }
     }
 
-    LaunchedEffect(subject.id) {
+    LaunchedEffect(subject.id, reloadKey) {
         pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
         for (p in pending) ScheduledStore.schedule(ctx, p.id, p.at)
         var first = true
@@ -384,6 +385,24 @@ fun DmThreadScreen(
                 }
             }
             if (note == "Subjects are not set up yet") delay(8000) else delay(4000)
+        }
+    }
+
+    LaunchedEffect(subject.id, pending.map { it.id + ":" + it.at }) {
+        for (p in pending) {
+            launch {
+                val wait = p.at - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                val cur = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
+                if (cur.none { it.id == p.id }) {
+                    pending = cur
+                    reloadKey++
+                    return@launch
+                }
+                val ok = withContext(Dispatchers.IO) { ScheduledSender.send(ctx, p) }
+                pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
+                if (ok) reloadKey++
+            }
         }
     }
 
@@ -501,7 +520,6 @@ fun DmThreadScreen(
             note = "Type the message first"
             return
         }
-        val exact = ScheduledStore.canExact(ctx)
         val item = ScheduledMsg(
             id = java.util.UUID.randomUUID().toString(),
             subjectId = subject.id, subjectName = subject.name,
@@ -512,15 +530,7 @@ fun DmThreadScreen(
         draft = ""
         schedOpen = false
         pending = ScheduledStore.list(ctx).filter { it.subjectId == subject.id }
-        if (exact) {
-            note = null
-        } else {
-            note = "Exact alarms are off, so it may be a few minutes late"
-            if (DmPrefs.readState(ctx, "exact_alarm_asked").isEmpty()) {
-                DmPrefs.writeState(ctx, "exact_alarm_asked", "1")
-                ScheduledStore.openExactSettings(ctx)
-            }
-        }
+        note = null
     }
 
     fun finishScheduleIn(secs: Int) {
@@ -1712,3 +1722,4 @@ fun dmCountdown(ms: Long): String {
     val s = total % 60L
     return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
 }
+
