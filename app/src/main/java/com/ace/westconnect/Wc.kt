@@ -110,6 +110,8 @@ object Wc {
     var token: String? = null
     var uid: String? = null
     var refreshToken: String? = null
+    // Other auth uids this member had before, so old reactions/post_done/votes still count as theirs
+    var uidAliases: Set<String> = emptySet()
     @Volatile private var appContext: Context? = null
 
     fun attach(ctx: Context) {
@@ -216,6 +218,7 @@ object Wc {
 
     fun ensureSession() {
         if (token != null) return
+        appContext?.let { c -> if (restoreSession(c)) return }
         val out = call("POST", "/auth/v1/signup", "{}")
         val json = JSONObject(out)
         val t = json.optString("access_token").ifEmpty {
@@ -237,8 +240,18 @@ object Wc {
         val fn = if (useCode) "login_member_code" else "login_member"
         val arg = if (useCode) "p_key_hash" else "p_pass_hash"
         val body = JSONObject().put("p_name", name).put(arg, sha(secret)).toString()
-        val raw = call("POST", "/rest/v1/rpc/$fn", body).trim()
-        return raw.trim('"')
+        return try {
+            val raw = call("POST", "/rest/v1/rpc/$fn", body).trim()
+            raw.trim('"')
+        } catch (e: Exception) {
+            val c = appContext
+            if (c != null && refreshSession(c)) {
+                val raw = call("POST", "/rest/v1/rpc/$fn", body).trim()
+                raw.trim('"')
+            } else {
+                throw e
+            }
+        }
     }
 
     fun signUp(name: String, klass: String, password: String, passcode: String): String {
@@ -368,27 +381,52 @@ object Wc {
             val postId = p.optString("id", "")
             if (postId.isEmpty()) continue
 
-            val done = ArrayList<String>()
-            var mine = false
+            val myUids = HashSet<String>()
+            if (meId.isNotEmpty()) myUids.add(meId)
+            for (alias in uidAliases) if (alias.isNotEmpty()) myUids.add(alias)
+            val meKey = "__me__"
+
+            val doneByWho = LinkedHashMap<String, String>()
             val pd = p.optJSONArray("post_done")
             if (pd != null) {
                 for (j in 0 until pd.length()) {
                     val o = pd.optJSONObject(j) ?: continue
-                    done.add(o.optString("name", ""))
-                    if (meId.isNotEmpty() && o.optString("uid", "") == meId) mine = true
+                    val u = o.optString("uid", "")
+                    val n = o.optString("name", "")
+                    if (u.isEmpty()) continue
+                    val key = if (myUids.contains(u)) meKey else u
+                    if (key == meKey) {
+                        if (u == meId || !doneByWho.containsKey(key)) doneByWho[key] = n
+                    } else if (!doneByWho.containsKey(key)) {
+                        doneByWho[key] = n
+                    }
                 }
             }
+            val done = ArrayList<String>()
+            for (n in doneByWho.values) if (n.isNotEmpty() && !done.contains(n)) done.add(n)
+            val mine = doneByWho.containsKey(meKey)
 
-            val counts = HashMap<String, Int>()
-            var mineEmoji: String? = null
+            val rxByWho = LinkedHashMap<String, String>()
             val rx = p.optJSONArray("reactions")
             if (rx != null) {
                 for (j in 0 until rx.length()) {
                     val o = rx.optJSONObject(j) ?: continue
+                    val u = o.optString("uid", "")
                     val e = o.optString("emoji", "")
-                    counts[e] = (counts[e] ?: 0) + 1
-                    if (meId.isNotEmpty() && o.optString("uid", "") == meId) mineEmoji = e
+                    if (u.isEmpty() || e.isEmpty()) continue
+                    val key = if (myUids.contains(u)) meKey else u
+                    if (key == meKey) {
+                        if (u == meId || !rxByWho.containsKey(key)) rxByWho[key] = e
+                    } else if (!rxByWho.containsKey(key)) {
+                        rxByWho[key] = e
+                    }
                 }
+            }
+            val counts = HashMap<String, Int>()
+            var mineEmoji: String? = null
+            for ((key, e) in rxByWho) {
+                counts[e] = (counts[e] ?: 0) + 1
+                if (key == meKey) mineEmoji = e
             }
 
             val poll = ArrayList<String>()
@@ -396,16 +434,27 @@ object Wc {
             if (po != null) {
                 for (j in 0 until po.length()) poll.add(po.optString(j, ""))
             }
-            val votes = HashMap<Int, Int>()
-            var myVote: Int? = null
+            val votesByWho = LinkedHashMap<String, Int>()
             val pv = p.optJSONArray("post_votes")
             if (pv != null) {
                 for (j in 0 until pv.length()) {
                     val o = pv.optJSONObject(j) ?: continue
+                    val u = o.optString("uid", "")
                     val c = o.optInt("choice", 0)
-                    votes[c] = (votes[c] ?: 0) + 1
-                    if (meId.isNotEmpty() && o.optString("uid", "") == meId) myVote = c
+                    if (u.isEmpty()) continue
+                    val key = if (myUids.contains(u)) meKey else u
+                    if (key == meKey) {
+                        if (u == meId || !votesByWho.containsKey(key)) votesByWho[key] = c
+                    } else if (!votesByWho.containsKey(key)) {
+                        votesByWho[key] = c
+                    }
                 }
+            }
+            val votes = HashMap<Int, Int>()
+            var myVote: Int? = null
+            for ((key, c) in votesByWho) {
+                votes[c] = (votes[c] ?: 0) + 1
+                if (key == meKey) myVote = c
             }
 
             list.add(
